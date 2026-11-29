@@ -1,15 +1,15 @@
-_Updated 2026-11-28 03:31 UTC from PowderBench leaderboards._
+_Updated 2026-11-29 02:38 UTC from PowderBench leaderboards._
 
-### alps — **#1** of 16 (Powder Accuracy 49.8, 7 rounds)
+### alps — **#1** of 16 (Powder Accuracy 48.2, 8 rounds)
 
 | # | team | Powder Accuracy | MAE | pinball | Brier₆ | rounds |
 |---|---|---|---|---|---|---|
-| 1 | **deep-powder** | 49.8 | 2.29 | 0.785 | 0.081 | 7 |
-| 2 | baseline-ukmo | 21.7 | 1.80 | – | – | 13 |
-| 3 | baseline-consensus | 20.6 | 1.69 | – | – | 13 |
-| 4 | baseline-openmeteo | 20.3 | 1.60 | – | – | 13 |
-| 5 | baseline-icon | 19.3 | 1.62 | – | – | 13 |
-| 6 | house-blend | 17.1 | 1.65 | 0.746 | 0.080 | 13 |
+| 1 | **deep-powder** | 48.2 | 2.20 | 0.754 | 0.071 | 8 |
+| 2 | baseline-ukmo | 21.7 | 1.81 | – | – | 14 |
+| 3 | baseline-consensus | 20.0 | 1.72 | – | – | 14 |
+| 4 | baseline-openmeteo | 19.8 | 1.64 | – | – | 14 |
+| 5 | baseline-icon | 18.8 | 1.66 | – | – | 14 |
+| 6 | house-blend | 17.3 | 1.68 | 0.751 | 0.074 | 14 |
 
 ### era5 — not entered yet
 
@@ -22,16 +22,27 @@ _Updated 2026-11-28 03:31 UTC from PowderBench leaderboards._
 | 5 | baseline-ecmwf | 0.6 | 0.13 | – | – | 9 |
 | 6 | baseline-climatology | 0.0 | 0.92 | 0.362 | 0.029 | 114 |
 
-### observers — **#1** of 20 (Powder Accuracy 93.0, 5 rounds)
+### nordic — not entered yet
 
 | # | team | Powder Accuracy | MAE | pinball | Brier₆ | rounds |
 |---|---|---|---|---|---|---|
-| 1 | **deep-powder** | 93.0 | 0.12 | 0.058 | 0.000 | 5 |
-| 2 | open-powder-ensemble | 43.1 | 0.20 | 0.072 | 0.002 | 26 |
-| 3 | baseline-consensus | 29.5 | 0.16 | – | – | 26 |
-| 4 | baseline-icon | 24.6 | 0.19 | – | – | 26 |
-| 5 | baseline-ukmo | 23.8 | 0.15 | – | – | 26 |
-| 6 | baseline-zeros | 22.7 | 0.22 | 0.109 | 0.002 | 27 |
+| None | baseline-gem | 41.1 | 0.10 | – | – | 1 |
+| None | baseline-icon | 36.6 | 0.11 | – | – | 1 |
+| None | baseline-zeros | 34.8 | 0.12 | 0.058 | 0.000 | 1 |
+| None | baseline-consensus | 34.5 | 0.12 | – | – | 1 |
+| None | baseline-gfs | 33.9 | 0.12 | – | – | 1 |
+| None | open-powder-ml | 33.5 | 0.12 | 0.044 | 0.001 | 1 |
+
+### observers — **#1** of 20 (Powder Accuracy 86.1, 6 rounds)
+
+| # | team | Powder Accuracy | MAE | pinball | Brier₆ | rounds |
+|---|---|---|---|---|---|---|
+| 1 | **deep-powder** | 86.1 | 0.15 | 0.070 | 0.000 | 6 |
+| 2 | open-powder-ensemble | 43.1 | 0.20 | 0.075 | 0.002 | 27 |
+| 3 | baseline-consensus | 29.9 | 0.17 | – | – | 27 |
+| 4 | baseline-icon | 24.6 | 0.20 | – | – | 27 |
+| 5 | baseline-ukmo | 24.3 | 0.16 | – | – | 27 |
+| 6 | baseline-zeros | 22.4 | 0.23 | 0.115 | 0.002 | 28 |
 
 ### resorts — not entered yet
 
@@ -44,24 +55,24 @@ _Updated 2026-11-28 03:31 UTC from PowderBench leaderboards._
 | 5 | baseline-gfs | -82.2 | 3.65 | – | – | 111 |
 | 6 | baseline-persistence | -113.5 | 4.00 | – | – | 111 |
 
-### resorts-na — **#2** of 18 (Powder Accuracy 27.3, 7 rounds)
+### resorts-na — **#1** of 18 (Powder Accuracy 29.7, 8 rounds)
 
 | # | team | Powder Accuracy | MAE | pinball | Brier₆ | rounds |
 |---|---|---|---|---|---|---|
-| 1 | baseline-ecmwf | 28.3 | 1.23 | – | – | 10 |
-| 2 | **deep-powder** | 27.3 | 1.74 | 0.693 | 0.075 | 7 |
-| 3 | baseline-icon | 21.0 | 1.46 | – | – | 16 |
-| 4 | baseline-aifs | 17.5 | 1.50 | – | – | 16 |
+| 1 | **deep-powder** | 29.7 | 1.57 | 0.629 | 0.073 | 8 |
+| 2 | baseline-ecmwf | 28.3 | 1.23 | – | – | 10 |
+| 3 | baseline-icon | 21.7 | 1.40 | – | – | 17 |
+| 4 | baseline-consensus | 17.6 | 1.40 | – | – | 17 |
 | 5 | baseline-wpc | 17.5 | 1.43 | 0.630 | 0.048 | 15 |
-| 6 | baseline-consensus | 15.7 | 1.46 | – | – | 16 |
+| 6 | baseline-aifs | 17.3 | 1.46 | – | – | 17 |
 
-### stations — **#1** of 19 (Powder Accuracy 48.3, 8 rounds)
+### stations — **#1** of 19 (Powder Accuracy 46.6, 9 rounds)
 
 | # | team | Powder Accuracy | MAE | pinball | Brier₆ | rounds |
 |---|---|---|---|---|---|---|
-| 1 | **deep-powder** | 48.3 | 1.05 | 0.372 | 0.031 | 8 |
-| 2 | house-analog | 36.3 | 1.05 | 0.383 | 0.023 | 16 |
-| 3 | baseline-consensus | 35.3 | 0.86 | – | – | 31 |
-| 4 | house-gbm | 33.9 | 0.97 | 0.368 | 0.019 | 16 |
-| 5 | house-blend | 32.4 | 0.85 | 0.380 | 0.023 | 29 |
-| 6 | baseline-ecmwf | 31.2 | 0.93 | – | – | 16 |
+| 1 | **deep-powder** | 46.6 | 0.99 | 0.349 | 0.028 | 9 |
+| 2 | house-analog | 35.1 | 1.03 | 0.374 | 0.021 | 17 |
+| 3 | baseline-consensus | 34.8 | 0.85 | – | – | 32 |
+| 4 | house-gbm | 33.4 | 0.94 | 0.360 | 0.018 | 17 |
+| 5 | house-blend | 32.1 | 0.84 | 0.375 | 0.022 | 30 |
+| 6 | baseline-wpc | 31.2 | 0.83 | 0.321 | 0.015 | 24 |
