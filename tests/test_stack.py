@@ -71,6 +71,14 @@ def test_network_blend_leaves_featured_rows_untouched(monkeypatch):
     assert info["fixed_rows"] == 2 and list(out.station_id) == list(p.station_id)
 
 
+def test_nohrsc_keeps_two_thirds_of_ours_everywhere(monkeypatch):
+    _partners(monkeypatch, consensus=dict.fromkeys(["F1", "N1", "N2", "N3"], 6.0))
+    p = _pred()
+    out, info = stack.apply(p, "nohrsc", date(2026, 12, 22))
+    assert info["fixed_rows"] == len(p)
+    np.testing.assert_allclose(out.snowfall_in, (2 * p.snowfall_in + 6.0) / 3)
+
+
 def test_blended_median_survives_the_schema_step(monkeypatch):
     from dpow.predict import sanitize
 
