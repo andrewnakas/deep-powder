@@ -42,3 +42,19 @@ def test_a_good_median_forecast_is_left_alone(monkeypatch):
     assert h["truth_in"].sum() / h["snowfall_in"].sum() > 2
     monkeypatch.setattr(online, "our_history", lambda league, before: h)
     assert online.factors("stations", date(2026, 12, 1)) == (1.0, {})
+
+
+def test_only_resorts_na_is_scaled():
+    assert online.LEAGUES == {"resorts-na"}
+
+
+def test_truth_not_yet_resolved_is_never_used(monkeypatch):
+    seen = pd.DataFrame({"station_id": "A", "round_date": [date(2026, 12, 1), date(2026, 12, 9)], "horizon_h": 24,
+                         "truth_in": 5.0})
+    monkeypatch.setattr(online, "resolved_rounds", lambda league: seen)
+    read = []
+    monkeypatch.setattr(online.pd, "read_csv", lambda p: read.append(p.stem) or pd.DataFrame(
+        {"station_id": ["A"], "horizon_h": [24], "raw_in": [1.0]}))
+    monkeypatch.setattr(type(online.HISTORY), "exists", lambda self: True)
+    online.our_history("resorts-na", date(2026, 12, 9))
+    assert read == ["2026-12-01"]
