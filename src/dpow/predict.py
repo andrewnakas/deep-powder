@@ -296,7 +296,7 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     # nor the dynamical.org GFS fill (dynom harvests the older leagues only),
     # so their live rows get neither: same inputs as the rows the model saw
     new_league = r.league in NEW_LEAGUES
-    det = pd.DataFrame() if new_league else sibling_det(r, info)
+    det = pd.DataFrame() if new_league or r.league in netmodel.ALONE else sibling_det(r, info)
     det = det.assign(round_date=r.round_date) if len(det) else det
     X = assemble(ens, det, r.league)
     try:  # hourly-GFS timing and neighbourhood (nbhd.py); the models take the gap when it fails
