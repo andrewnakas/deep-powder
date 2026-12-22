@@ -50,3 +50,10 @@ def test_no_bundle_or_no_nbm_is_a_no_op():
         out, info = netmodel.apply(p, X, "observers", date(2026, 12, 22), {"f"}, n, m)
         assert info is None and out.net_in.isna().all()
         pd.testing.assert_frame_equal(out[p.columns], p)
+
+
+def test_a_league_of_its_own_uses_the_learners_alone_everywhere():
+    p, X, nbm = frame()
+    out, info = netmodel.apply(p, X, "nohrsc", date(2026, 12, 22), {"f"}, nbm, MODELS)
+    assert (out[out.station_id.isin(["a", "f"])].snowfall_in == 6).all()  # mean of 4 and 8, featured too
+    assert (out[out.station_id == "b"].snowfall_in == 3).all() and info["served"]
