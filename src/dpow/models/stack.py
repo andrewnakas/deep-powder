@@ -50,6 +50,12 @@ GRID = np.round(np.arange(0.0, 0.81, 0.1), 2)  # partner weight; ours keeps >= 0
 # over 13 rounds (2026-12-05..17) and beat the base rate by the same.
 ODDS = {"nohrsc": (-7.0469, 4.4221, -0.2903)}
 
+# league -> how far p75 and p90 are moved away from the median. In resorts-na
+# they held 62% and 76% of the days with an inch or more forecast; at 1.3 they
+# hold 67% and 84%, and their pinball loss over 28 rounds (2026-11-17..12-18)
+# falls by 4.6% [2.3, 6.6]. Larger factors gave the 24 h rows nothing.
+SPREAD = {"resorts-na": 1.3}
+
 CONSENSUS, NBM = "baseline-consensus", "baseline-nbm"
 FIXED_W = 0.5
 # the network models (netmodel.ALONE) already see the public GEM, GFS and UKMO
@@ -169,6 +175,14 @@ def odds(pred: pd.DataFrame, league: str) -> pd.DataFrame:
     x = np.log1p(pred["snowfall_in"].clip(lower=0))
     p = 1 / (1 + np.exp(-(a + b * x + c * x**2)))
     return pred.assign(prob_6in=pred["prob_6in"].where(pred["horizon_h"] != 24, p))
+
+
+def spread(pred: pd.DataFrame, league: str) -> pd.DataFrame:
+    """Wider p75 and p90 in the leagues of `SPREAD`; the median and the rest stay."""
+    if league not in SPREAD:
+        return pred
+    m, k = pred["snowfall_in"], SPREAD[league]
+    return pred.assign(**{c: (m + k * (pred[c] - m).clip(lower=0)).clip(upper=200) for c in ("p75", "p90")})
 
 
 def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, float]) -> tuple[pd.DataFrame, dict]:
