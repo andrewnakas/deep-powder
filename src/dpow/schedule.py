@@ -28,7 +28,14 @@ HISTORY = ROOT / "history"
 CYCLE_LAG_H = 7  # a 00Z/12Z cycle is complete on Open-Meteo ~6-7 h later
 MAX_UPDATES = 2
 UPDATE_MIN_LEFT_H = 1.25  # leave the bot and its validation time to merge
+QUICK_RETRIES, RETRY_H = 3, 4.0  # unmerged submissions: see _retry_after
 FINAL_WINDOW_H = 3.0  # one last pass this close to the cutoff picks up the latest runs
+
+
+def _retry_after(st: dict) -> timedelta:
+    """Soon at first (a lost or slow merge), then every few hours: while the
+    bot is down, each retry only leaves one more open pull request."""
+    return timedelta(minutes=30) if st.get("submissions", 0) < QUICK_RETRIES else timedelta(hours=RETRY_H)
 
 
 def latest_cycle(now: datetime) -> str:
@@ -72,7 +79,7 @@ def due(now: datetime | None = None, leagues: list[str] | None = None, force: bo
         st = load_state(r)
         if not st.get("submissions"):
             out.append(Action(r, "initial"))
-        elif (on_upstream is not None and now - datetime.fromisoformat(st["submitted_utc"]) > timedelta(minutes=30)
+        elif (on_upstream is not None and now - datetime.fromisoformat(st["submitted_utc"]) > _retry_after(st)
               and not on_upstream(r)):
             out.append(Action(r, "resubmit"))  # never merged (bot down, rejected, lost): try again
         elif force or (st.get("cycle", "") < cyc and st.get("updates", 0) < MAX_UPDATES

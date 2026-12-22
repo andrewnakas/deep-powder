@@ -106,6 +106,11 @@ def test_due_initial_update_and_guard(monkeypatch, tmp_path):
                                  "submitted_utc": "2026-01-10T19:00:00+00:00"})
     # merged file missing upstream -> resubmit
     assert [a.reason for a in schedule.due(now, on_upstream=lambda r: False)] == ["resubmit"]
+    # after a few tries, only every few hours; the final pass still comes
+    schedule.save_state(r_open, {"submissions": 5, "cycle": "2026-01-10T12Z", "updates": 2,
+                                 "submitted_utc": (now - timedelta(hours=2)).isoformat()})
+    assert schedule.due(now, on_upstream=lambda r: False) == []
+    assert [a.reason for a in schedule.due(late, on_upstream=lambda r: False)] in (["final"], ["resubmit"])
     # inside the guard window nothing happens
     assert schedule.due(datetime(2026, 1, 10, 23, 30, tzinfo=timezone.utc)) == []
 
