@@ -42,3 +42,54 @@ def test_stays_off_without_enough_rounds(monkeypatch, tmp_path):
 def test_stays_off_when_no_partner_helps(monkeypatch, tmp_path):
     _setup(monkeypatch, tmp_path, n_rounds=10, ours_scale=1.0, base_scale=1.4)  # we are already right
     assert stack.fit("stations", date(2026, 12, 1)) is None
+
+
+def _pred():
+    ids = ["F1", "N1", "N2", "N3"]
+    q = {"p10": 0.0, "p25": 0.0, "p75": 0.1, "p90": 0.5}
+    return pd.DataFrame({"station_id": ids, "horizon_h": 24, "snowfall_in": [2.0, 0.0, 4.0, 1.0],
+                         "p50": [2.0, 0.0, 4.0, 1.0], "prob_6in": 0.1, "tier": "s1", **q})
+
+
+def _partners(monkeypatch, **cols):
+    base = {f"baseline-{k}": pd.DataFrame({"station_id": list(v), "horizon_h": 24, "snowfall_in": list(v.values())})
+            .set_index(IDX) for k, v in cols.items()}
+    monkeypatch.setattr(stack, "_baselines", lambda league, d: base)
+    monkeypatch.setattr(stack, "_featured", lambda league: {"F1"})
+    monkeypatch.setattr(stack, "fit", lambda league, d: None)
+
+
+def test_network_blend_leaves_featured_rows_untouched(monkeypatch):
+    _partners(monkeypatch, consensus={"F1": 9.0, "N1": 3.0, "N2": 7.0}, nbm={"N1": 6.0})
+    p = _pred()
+    out, info = stack.apply(p, "stations", date(2026, 12, 22))
+    pd.testing.assert_frame_equal(out[out.station_id == "F1"], p[p.station_id == "F1"])
+    got = out.set_index("station_id")["snowfall_in"]
+    assert got["N1"] == 2.0  # half of (2*3 + 6) / 3
+    assert got["N2"] == 5.5  # no NBM row: the consensus takes its share
+    assert got["N3"] == 1.0  # no partner at all: ours
+    assert info["fixed_rows"] == 2 and list(out.station_id) == list(p.station_id)
+
+
+def test_blended_median_survives_the_schema_step(monkeypatch):
+    from dpow.predict import sanitize
+
+    _partners(monkeypatch, consensus={"N1": 3.0})
+    out, _ = stack.apply(_pred(), "alps", date(2026, 12, 22))
+    assert sanitize(out).set_index("station_id").loc["N1", "snowfall_in"] == 1.5
+
+
+def test_leagues_without_a_fixed_blend_keep_the_learned_layer(monkeypatch):
+    _partners(monkeypatch, consensus={"N1": 3.0})
+    p = _pred()
+    out, info = stack.apply(p, "japan", date(2026, 12, 22))
+    assert info is None and out is p
+
+
+def test_network_feature_sample_is_fixed_and_skips_featured():
+    from dpow.predict import network_sample
+
+    ids = [f"S{i}" for i in range(200)]
+    a = network_sample(ids * 3, {"S1", "S2"}, n=20)
+    assert len(a) == 20 and not a & {"S1", "S2"}
+    assert a == network_sample(list(reversed(ids)), {"S1", "S2"}, n=20)

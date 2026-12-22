@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +35,7 @@ COLS = ["station_id", "horizon_h", "snowfall_in", *QCOLS, "prob_6in", "swe_in"]
 SIBLING_FEATURES = ("https://raw.githubusercontent.com/andrewnakas/open-powder-ensemble/main/history/"
                     "{league}/{round_date}.features.parquet")
 SIBLING_MAX_AGE_H = 30.0
+SAMPLE_NETWORK = 60  # non-featured stations whose input rows are saved with each round
 
 
 def bundle_names(league: str) -> list[str]:
@@ -88,7 +90,7 @@ class Result:
     df: pd.DataFrame  # the submission
     raw: pd.DataFrame  # per row: raw_in (model), model_in (after online bias), final, tier
     info: dict
-    X: pd.DataFrame | None = None  # what the model saw, featured rows (see save_features)
+    X: pd.DataFrame | None = None  # what the model saw, featured + sampled rows (see save_features)
 
 
 def live_ensembles(r: Round, st: pd.DataFrame, info: dict) -> pd.DataFrame:
@@ -331,11 +333,21 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
         featured_coverage=round(df[df.station_id.isin(fe)].shape[0] / max(1, 3 * len(fe)), 3),
         tiers=raw["tier"].value_counts().to_dict(),
     )
-    return Result(df=df, raw=raw, info=info, X=X[X["station_id"].isin(fe)].reset_index(drop=True))
+    save = fe | network_sample(X["station_id"], fe)
+    return Result(df=df, raw=raw, info=info, X=X[X["station_id"].isin(save)].reset_index(drop=True))
+
+
+def network_sample(ids, featured: set[str], n: int = SAMPLE_NETWORK) -> set[str]:
+    """The same few non-featured stations every round (lowest name hashes), so
+    their live inputs can be checked against the archives too without putting
+    every station's features in git."""
+    rest = set(ids) - set(featured)
+    return set(sorted(rest, key=lambda s: hashlib.md5(s.encode()).hexdigest())[:n])
 
 
 def save_features(res: Result, path: Path, reason: str = "") -> None:
-    """The feature rows behind a submission (featured stations), so a round
+    """The feature rows behind a submission (featured stations and
+    a fixed sample of the network), so a round
     can be re-predicted and compared with what the archives say the same
     forecast looked like. One file per round, replaced by each later pass like
     the history CSV; the pass and the model runs used are stored in it."""

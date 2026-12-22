@@ -463,6 +463,36 @@ def scoreboard(out: Path = typer.Option(Path("docs/scoreboard.md"))):
     print(md)
 
 
+@app.command()
+def scorecard(league: list[str] = typer.Option(["stations", "observers", "alps", "resorts-na"], "--league", "-l"),
+              days: int = typer.Option(60, help="Rounds of the last N days"),
+              by_horizon: bool = typer.Option(False), out: Path = typer.Option(None, help="Also write a CSV")):
+    """Our live forecasts at featured, network and all stations, next to the
+    public consensus and NBM on identical rows."""
+    import pandas as pd
+
+    from . import scorecard as sc
+
+    df = sc.recent(league, days)
+    if df.empty:
+        print("no resolved rounds")
+        return
+    lines = []
+    for lg, g in df.groupby("league"):
+        cols = ["raw_in", "dp", *[r for r in sc.REFS if g[r].notna().any()]]
+        lines.append(sc.card(g, cols, ("horizon_h",) if by_horizon else ()))
+        for name in sc.GROUPS:
+            part = sc.group(g, name)
+            if len(part):
+                for ref in cols[2:]:
+                    d, lo, hi = sc.gain_ci(part, "dp", ref)
+                    print(f"{lg:11s} {name:9s} dp minus {ref:19s} {d:+5.1f}  [{lo:+.1f}, {hi:+.1f}]")
+    t = pd.concat(lines, ignore_index=True)
+    if out:
+        t.to_csv(out, index=False)
+    print(t.round(2).to_string(index=False))
+
+
 if __name__ == "__main__":
     sys.exit(app())
 
