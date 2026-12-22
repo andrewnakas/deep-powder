@@ -344,7 +344,8 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     pred, info["stack"] = stack.apply(pred, r.league, r.round_date)
 
     df = sanitize(pred)
-    raw = pred[["station_id", "horizon_h", "raw_in", "model_in", "net_in", "snowfall_in", *QCOLS, "prob_6in", "tier", "dens"]]
+    raw = pred[["station_id", "horizon_h", "raw_in", "model_in", "net_in", "snowfall_in",
+                *QCOLS, "prob_6in", "tier", "dens"]]
     fe = set(feat_ids)
     info.update(
         rows=len(df),
