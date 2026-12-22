@@ -1,0 +1,52 @@
+from datetime import date
+
+import numpy as np
+import pandas as pd
+
+from dpow import QCOLS
+from dpow.models import netmodel
+
+
+class Fake:
+    def __init__(self, v):
+        self.v = v
+
+    def predict(self, X):
+        return {"nn_q50": np.full(len(X), self.v)}
+
+
+MODELS = [{"learner": "nn", "feats": ["nbmx_ctr", "gone"], "ratio": {"a": 1.0}, "model": Fake(v)} for v in (4.0, 8.0)]
+
+
+def frame():
+    k = pd.MultiIndex.from_product([["a", "b", "f"], [24, 48]], names=["station_id", "horizon_h"]).to_frame(index=False)
+    p = k.assign(snowfall_in=3.0, **{c: 3.0 for c in QCOLS})
+    X = k.assign(gefs_snow_q50=3.0)
+    nbm = k[k.station_id != "b"].assign(nbmx_ctr=5.0, round_date=date(2026, 12, 22))
+    return p, X, nbm
+
+
+def test_shadow_only_logs():
+    p, X, nbm = frame()
+    out, info = netmodel.apply(p, X, "observers", date(2026, 12, 22), {"f"}, nbm, MODELS)
+    pd.testing.assert_frame_equal(out[p.columns], p)
+    assert out.set_index("station_id").loc["a", "net_in"].tolist() == [5.0, 5.0]  # mean of 4, 8 and ours
+    assert out[out.station_id.isin(["b", "f"])].net_in.isna().all()  # no NBM; featured
+    assert info == {"rows": 2, "learners": ["nn", "nn"], "served": False}
+
+
+def test_served_moves_only_network_rows(monkeypatch):
+    monkeypatch.setattr(netmodel, "SERVE", frozenset({"observers"}))
+    p, X, nbm = frame()
+    out, _ = netmodel.apply(p, X, "observers", date(2026, 12, 22), {"f"}, nbm, MODELS)
+    a = out[out.station_id == "a"]
+    assert (a.snowfall_in == 5).all() and (a.p50 == 5).all() and (a.p90 >= 5).all() and (a.p10 <= 5).all()
+    pd.testing.assert_frame_equal(out[out.station_id != "a"][p.columns], p[p.station_id != "a"])
+
+
+def test_no_bundle_or_no_nbm_is_a_no_op():
+    p, X, nbm = frame()
+    for n, m in ((nbm, []), (pd.DataFrame(), MODELS), (nbm.assign(nbmx_ctr=np.nan), MODELS)):
+        out, info = netmodel.apply(p, X, "observers", date(2026, 12, 22), {"f"}, n, m)
+        assert info is None and out.net_in.isna().all()
+        pd.testing.assert_frame_equal(out[p.columns], p)
