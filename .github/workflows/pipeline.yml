@@ -5,8 +5,8 @@
 name: Pipeline
 
 on:
-  schedule:
-    - cron: "40 5 * * *"  # daily, after the sibling entries' harvests
+  # No cron: scripts/keeper.sh starts this once a day after 06 UTC. A cron here
+  # fired hours late and trained everything a second time.
   workflow_dispatch:
     inputs:
       stage:
