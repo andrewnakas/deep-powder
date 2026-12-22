@@ -55,5 +55,5 @@ def test_no_bundle_or_no_nbm_is_a_no_op():
 def test_a_league_of_its_own_uses_the_learners_alone_everywhere():
     p, X, nbm = frame()
     out, info = netmodel.apply(p, X, "nohrsc", date(2026, 12, 22), {"f"}, nbm, MODELS)
-    assert (out[out.station_id.isin(["a", "f"])].snowfall_in == 6).all()  # mean of 4 and 8, featured too
-    assert (out[out.station_id == "b"].snowfall_in == 3).all() and info["served"]
+    # mean of 4 and 8: featured too, and "b", which NBM does not cover
+    assert (out.snowfall_in == 6).all() and out.net_in.notna().all() and info["served"]

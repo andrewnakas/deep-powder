@@ -11,7 +11,8 @@ there every such mix scored worse than the stack alone.
 Leagues in `SERVE` get the mean as our forecast, before the fixed blend with
 the public baselines. Any other league with a bundle only logs it (`net_in` in
 history/), so a change can be watched on live rounds before it counts.
-A row without NBM keeps the main stack's number.
+A row without NBM keeps the main stack's number, except in an `ALONE` league:
+in Alaska, which NBM's cells do not cover, the learners score far above it.
 """
 
 from __future__ import annotations
@@ -96,8 +97,9 @@ def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: s
     if league not in ALONE:
         X = X[~X["station_id"].isin(featured)]
     X = X.drop(columns=[c for c in X if c.startswith("nbmx_")])
-    X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="inner")
-    X = X[X[NEED].notna()].reset_index(drop=True)
+    X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="left")
+    if league not in ALONE:
+        X = X[X[NEED].notna()].reset_index(drop=True)
     if X.empty:
         return pred, None
     ours = pred.set_index(KEY)["snowfall_in"].reindex(pd.MultiIndex.from_frame(X[KEY])).to_numpy(float)

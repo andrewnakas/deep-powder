@@ -48,6 +48,9 @@ CONSENSUS, NBM = "baseline-consensus", "baseline-nbm"
 FIXED_W = 0.5
 # the network models (netmodel.ALONE) already see the public GEM, GFS and UKMO
 FIXED_WS = {"nohrsc": 1 / 3}
+# nohrsc in Alaska, without NBM: 17 rounds, skill 15.4 (weight chosen with the
+# scored round left out) against 13.2 for the consensus and 6.6 at one third
+ALASKA_W = {"nohrsc": 5 / 6}
 # league -> (partners and their shares, every station or the network only).
 # A partner without a row hands its share to the others.
 FIXED: dict[str, tuple[dict[str, float], bool]] = {
@@ -155,6 +158,8 @@ def apply(pred: pd.DataFrame, league: str, d: date) -> tuple[pd.DataFrame, dict 
 def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, float]) -> tuple[pd.DataFrame, dict]:
     """Half ours (or FIXED_WS), half the partners' weighted mean, at the rows they cover."""
     w = FIXED_WS.get(league, FIXED_W)
+    ak = pred["station_id"].str.contains(":AK:", regex=False).to_numpy(bool)
+    ws = np.where(ak, ALASKA_W.get(league, w), w)
     base = _baselines(league, d)
     key = pd.MultiIndex.from_frame(pred[["station_id", "horizon_h"]])
     tot, wsum = np.zeros(len(pred)), np.zeros(len(pred))
@@ -172,7 +177,7 @@ def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, floa
     p = pred.copy()
     if has.any():
         old = p.loc[has, "snowfall_in"]
-        new = (1 - w) * old + w * tot[has] / wsum[has]
+        new = (1 - ws[has]) * old + ws[has] * tot[has] / wsum[has]
         ratio = (new / old.where(old > 0.05)).clip(0.5, 2.0).fillna(1.0)
         # the median must stay the median: the schema step sorts the
         # quantiles, and would otherwise put our old p75 in its place

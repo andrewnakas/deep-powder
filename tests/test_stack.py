@@ -79,6 +79,18 @@ def test_nohrsc_keeps_two_thirds_of_ours_everywhere(monkeypatch):
     np.testing.assert_allclose(out.snowfall_in, (2 * p.snowfall_in + 6.0) / 3)
 
 
+def test_alaska_leans_on_the_consensus_in_nohrsc_only(monkeypatch):
+    p = _pred()
+    p["station_id"] = p["station_id"].replace("N1", "N1:AK:NOHRSC")
+    _partners(monkeypatch, consensus=dict.fromkeys(p.station_id, 6.0))
+    ak = p.station_id == "N1:AK:NOHRSC"
+    out, _ = stack.apply(p, "nohrsc", date(2026, 12, 22))
+    np.testing.assert_allclose(out[ak].snowfall_in, (p[ak].snowfall_in + 5 * 6.0) / 6)
+    np.testing.assert_allclose(out[~ak].snowfall_in, (2 * p[~ak].snowfall_in + 6.0) / 3)
+    out, _ = stack.apply(p, "observers", date(2026, 12, 22))
+    np.testing.assert_allclose(out[ak].snowfall_in, (p[ak].snowfall_in + 6.0) / 2)
+
+
 def test_blended_median_survives_the_schema_step(monkeypatch):
     from dpow.predict import sanitize
 
