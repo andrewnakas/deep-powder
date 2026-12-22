@@ -113,3 +113,11 @@ def test_network_feature_sample_is_fixed_and_skips_featured():
     a = network_sample(ids * 3, {"S1", "S2"}, n=20)
     assert len(a) == 20 and not a & {"S1", "S2"}
     assert a == network_sample(list(reversed(ids)), {"S1", "S2"}, n=20)
+
+
+def test_nohrsc_odds_follow_the_served_forecast():
+    p = pd.DataFrame({"horizon_h": [24, 24, 24, 24, 48], "snowfall_in": [0.0, 3.0, 6.0, 40.0, 6.0], "prob_6in": 0.3})
+    got = stack.odds(p, "nohrsc").prob_6in
+    np.testing.assert_allclose(got[:4], [0.001, 0.186, 0.613, 0.995], atol=0.001)
+    assert got[4] == 0.3 and got[:4].is_monotonic_increasing
+    pd.testing.assert_frame_equal(stack.odds(p, "stations"), p)

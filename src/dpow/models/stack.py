@@ -44,6 +44,12 @@ MIN_ROUNDS = 8
 MIN_GAIN = 0.02
 GRID = np.round(np.arange(0.0, 0.81, 0.1), 2)  # partner weight; ours keeps >= 0.2
 
+# league -> logistic (intercept, log1p, log1p^2) of the served 24 h median,
+# for P(6 in+). In nohrsc the main stack's own odds lost to the base rate.
+# These, fitted on earlier rounds only, cut its Brier score by 19% [12, 31]
+# over 13 rounds (2026-12-05..17) and beat the base rate by the same.
+ODDS = {"nohrsc": (-7.0469, 4.4221, -0.2903)}
+
 CONSENSUS, NBM = "baseline-consensus", "baseline-nbm"
 FIXED_W = 0.5
 # the network models (netmodel.ALONE) already see the public GEM, GFS and UKMO
@@ -153,6 +159,16 @@ def apply(pred: pd.DataFrame, league: str, d: date) -> tuple[pd.DataFrame, dict 
     kept, learned = apply_learned(pred[~net], league, d)
     kept.index = pred.index[~net]
     return pd.concat([out, kept]).sort_index()[pred.columns], {**(learned or {}), **info}
+
+
+def odds(pred: pd.DataFrame, league: str) -> pd.DataFrame:
+    """P(6 in+) from the forecast as served, in the leagues of `ODDS`."""
+    if league not in ODDS:
+        return pred
+    a, b, c = ODDS[league]
+    x = np.log1p(pred["snowfall_in"].clip(lower=0))
+    p = 1 / (1 + np.exp(-(a + b * x + c * x**2)))
+    return pred.assign(prob_6in=pred["prob_6in"].where(pred["horizon_h"] != 24, p))
 
 
 def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, float]) -> tuple[pd.DataFrame, dict]:
