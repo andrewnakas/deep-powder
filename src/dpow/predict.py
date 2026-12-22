@@ -351,6 +351,7 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     # an equal blend with baseline-consensus beat both raws by ~1.5 pooled.
     pred, info["stack"] = stack.apply(pred, r.league, r.round_date)
     pred = stack.odds(pred, r.league)
+    pred = stack.spread(pred, r.league)
 
     df = sanitize(pred)
     raw = pred[["station_id", "horizon_h", "raw_in", "model_in", "net_in", "snowfall_in",

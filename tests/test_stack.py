@@ -121,3 +121,13 @@ def test_nohrsc_odds_follow_the_served_forecast():
     np.testing.assert_allclose(got[:4], [0.001, 0.186, 0.613, 0.995], atol=0.001)
     assert got[4] == 0.3 and got[:4].is_monotonic_increasing
     pd.testing.assert_frame_equal(stack.odds(p, "stations"), p)
+
+
+def test_resort_ranges_widen_and_the_forecast_does_not_move():
+    p = pd.DataFrame({"station_id": ["A", "B"], "horizon_h": [24, 24], "snowfall_in": [4.0, 0.0], "p10": [1.0, 0.0],
+                      "p25": [2.0, 0.0], "p50": [4.0, 0.0], "p75": [6.0, 0.0], "p90": [9.0, 1.0],
+                      "prob_6in": [0.3, 0.01]})
+    out = stack.spread(p, "resorts-na")
+    assert np.allclose(out["p75"], [6.6, 0.0]) and np.allclose(out["p90"], [10.5, 1.3])
+    same = ["snowfall_in", "p10", "p25", "p50", "prob_6in"]
+    assert out[same].equals(p[same]) and stack.spread(p, "stations").equals(p)
