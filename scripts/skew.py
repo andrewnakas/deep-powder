@@ -1,7 +1,8 @@
 """Live feature rows against training rows: where do they differ?
 
 For each feature the model uses, compares the saved live rows
-(history/<league>/<D>.features.parquet, featured stations, last pass) with
+(history/<league>/<D>.features.parquet, featured stations and,
+with --network, a fixed sample of the others; last pass) with
 training rows of the same league and calendar months (featured, full-model,
 lead-matched). Prints the features whose null rate or level differs, largest
 first. A feature that is present in training and empty live (or the reverse)
@@ -45,6 +46,7 @@ def compare(live: pd.DataFrame, train: pd.DataFrame, feats: list[str]) -> pd.Dat
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("-l", "--leagues", nargs="+", default=["stations"])
+    ap.add_argument("--network", action="store_true", help="the sampled non-featured stations instead of the featured")
     args = ap.parse_args()
     dataset = importlib.import_module(f"{PKG}.dataset")
     gbm = importlib.import_module(f"{PKG}.models.gbm")
@@ -55,7 +57,12 @@ def main() -> None:
             continue
         live = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
         tr = dataset.training_table(lg)
-        tr = tr[tr["featured"] == 1]
+        fe = set(tr.loc[tr["featured"] == 1, "station_id"])
+        live = live[live["station_id"].isin(fe) != args.network]
+        tr = tr[tr["featured"] == (0 if args.network else 1)]
+        if live.empty:
+            print(f"{lg}: no saved live features in this group")
+            continue
         for col in ("aug", "stitched"):
             if col in tr:
                 tr = tr[tr[col].fillna(0) == 0]

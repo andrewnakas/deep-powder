@@ -55,7 +55,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 6  # the account shares its runners; nl's jobs are small
+      max-parallel: 2  # live submissions and PowderBench share these runners
       matrix:
         bundle: ${{ fromJSON(inputs.bundles || '["nh", "nl"]') }}
         learner: ${{ fromJSON(inputs.learners || '["q50", "qlo", "qhi", "hurdle", "tweedie", "nn"]') }}

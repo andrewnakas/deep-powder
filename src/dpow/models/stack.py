@@ -15,6 +15,15 @@ inside the range our model allows, not drag a confident dry forecast to a
 foot of snow (WPC, 2026-11-05, Colorado at 72 h: half of that cost a round). Quantiles are
 blended when the partner has them (WPC); otherwise ours are rescaled by the
 p50 change. P(>=6") blends the same way where the partner reports it.
+
+That layer is tuned on the featured stations, where it rarely helps. The other
+stations have no multi-model input of ours, and there the public consensus is
+the better forecast of the two, so they get a fixed half-and-half blend
+(`FIXED`). Measured on the rounds of 2026-11-17..12-18 (`scorecard`, pooled
+skill, 90% interval over rounds): stations +4.4 [3.2, 5.6], observers +2.7
+[1.6, 3.7], alps +9.0 [6.2, 12.2], resorts-na +3.8 [1.5, 6.1]. The weight is
+not refitted: one learned from a few rounds lost half the gain in the alps.
+It hurts in nordic, japan and world, which keep the learned layer alone.
 """
 
 from __future__ import annotations
@@ -34,6 +43,17 @@ LOOKBACK = 40
 MIN_ROUNDS = 8
 MIN_GAIN = 0.02
 GRID = np.round(np.arange(0.0, 0.81, 0.1), 2)  # partner weight; ours keeps >= 0.2
+
+CONSENSUS, NBM = "baseline-consensus", "baseline-nbm"
+FIXED_W = 0.5
+# league -> (partners and their shares, every station or the network only).
+# A partner without a row hands its share to the others.
+FIXED: dict[str, tuple[dict[str, float], bool]] = {
+    "stations": ({CONSENSUS: 2.0, NBM: 1.0}, False),
+    "observers": ({CONSENSUS: 1.0}, False),
+    "alps": ({CONSENSUS: 1.0}, False),
+    "resorts-na": ({NBM: 1.0}, True),
+}
 
 
 def _baselines(league: str, d: date) -> dict[str, pd.DataFrame]:
@@ -84,6 +104,8 @@ def fit(league: str, before: date) -> dict | None:
         ours = pd.read_csv(h)
         if "raw_in" not in ours:
             continue
+        if feat:  # the network rows are blended differently (FIXED): not our scaling
+            ours = ours[ours["station_id"].isin(feat)]
         t = tr[tr["round_date"] == d].set_index(["station_id", "horizon_h"])["truth_in"]
         # the model's own output, before the online layer: that layer's early
         # version scaled five stations rounds by 4x, and a weight learned from
@@ -113,6 +135,53 @@ def fit(league: str, before: date) -> dict | None:
 
 
 def apply(pred: pd.DataFrame, league: str, d: date) -> tuple[pd.DataFrame, dict | None]:
+    """The fixed blend where the league has one, the learned layer elsewhere."""
+    if league not in FIXED:
+        return apply_learned(pred, league, d)
+    pred = pred.reset_index(drop=True)
+    shares, everyone = FIXED[league]
+    net = pd.Series(True, index=pred.index) if everyone else ~pred["station_id"].isin(_featured(league))
+    out, info = apply_fixed(pred[net], league, d, shares)
+    if net.all():
+        return out, info
+    kept, learned = apply_learned(pred[~net], league, d)
+    kept.index = pred.index[~net]
+    return pd.concat([out, kept]).sort_index()[pred.columns], {**(learned or {}), **info}
+
+
+def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, float]) -> tuple[pd.DataFrame, dict]:
+    """Half ours, half the partners' weighted mean, at the rows they cover."""
+    base = _baselines(league, d)
+    key = pd.MultiIndex.from_frame(pred[["station_id", "horizon_h"]])
+    tot, wsum = np.zeros(len(pred)), np.zeros(len(pred))
+    used = []
+    for name, share in shares.items():
+        if name not in base:
+            continue
+        v = pd.to_numeric(base[name]["snowfall_in"], errors="coerce").reindex(key).to_numpy()
+        ok = np.isfinite(v)
+        tot[ok] += share * v[ok]
+        wsum[ok] += share
+        used.append(name)
+    has = (wsum > 0) & pred["snowfall_in"].notna().to_numpy()
+    info = {"fixed": "+".join(used) or None, "fixed_w": FIXED_W, "fixed_rows": int(has.sum())}
+    p = pred.copy()
+    if has.any():
+        old = p.loc[has, "snowfall_in"]
+        new = (1 - FIXED_W) * old + FIXED_W * tot[has] / wsum[has]
+        ratio = (new / old.where(old > 0.05)).clip(0.5, 2.0).fillna(1.0)
+        # the median must stay the median: the schema step sorts the
+        # quantiles, and would otherwise put our old p75 in its place
+        for c in ("p10", "p25"):
+            p.loc[has, c] = np.minimum(p.loc[has, c] * ratio, new)
+        for c in ("p75", "p90"):
+            p.loc[has, c] = np.maximum(p.loc[has, c] * ratio, new)
+        p.loc[has, "snowfall_in"] = p.loc[has, "p50"] = new
+    print(f"stack {league}: fixed {info['fixed']} w={FIXED_W}, {int(has.sum())} of {len(p)} rows", flush=True)
+    return p, info
+
+
+def apply_learned(pred: pd.DataFrame, league: str, d: date) -> tuple[pd.DataFrame, dict | None]:
     cfg = fit(league, d)
     if not cfg:
         return pred, None
