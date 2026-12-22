@@ -39,7 +39,9 @@ LEAGUE_CODES = {"stations": 0, "observers": 1, "alps": 2, "japan": 4, "nordic": 
 def league_code(league: str) -> int:
     return LEAGUE_CODES.get(league, 3)
 OWN_BUNDLE_LEAGUES = ("era5", "resorts", "resorts-na")
-PROXY_LEAGUE = {"resorts-na": "observers"}
+PROXY_LEAGUE = {"resorts-na": "observers", "nohrsc": "observers"}
+# nohrsc: CONUS and the observers' 00Z cutoff, so its inputs are fetched as theirs
+INPUTS_AS = {"nohrsc": "observers"}
 
 # Non-featured network stations get only these models (quota); training adds
 # rows built from just this subset so those forecasts stay in-distribution.

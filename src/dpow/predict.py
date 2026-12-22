@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,11 +23,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import HORIZONS, NEW_LEAGUES, NH_LEAGUES, OWN_BUNDLE_LEAGUES, PROXY_LEAGUE, QCOLS, ROOT, league_code
+from . import HORIZONS, INPUTS_AS, NEW_LEAGUES, NH_LEAGUES, OWN_BUNDLE_LEAGUES, PROXY_LEAGUE, QCOLS, ROOT, league_code
 from .contract import Round, stations
 from .dataset import KEYS, assemble
 from .ens_features import features_for_init, init_for_round
-from .models import fallback, gbm, learners, online, stack, stacker
+from .models import fallback, gbm, learners, netmodel, online, stack, stacker
 from .sources import dynamical
 from .store import MODELS
 
@@ -265,13 +266,12 @@ def _net_layer(pred: pd.DataFrame, X: pd.DataFrame, r: Round, st: pd.DataFrame, 
     """The network stations' own models (models/netmodel.py), where the league
     has a bundle. A failure leaves the main forecast as it was."""
     from . import nbmx
-    from .models import netmodel
 
     try:
-        models = netmodel.load(r.league)
+        models = netmodel.load(INPUTS_AS.get(r.league, r.league))
         if not models:
             return pred.assign(net_in=np.nan), None
-        nbm = nbmx.for_round(r.league, r.round_date, st, latest=True)
+        nbm = nbmx.for_round(INPUTS_AS.get(r.league, r.league), r.round_date, st, latest=True)
         return netmodel.apply(pred, X, r.league, r.round_date, featured, nbm, models)
     except Exception as e:
         print(f"  network models failed: {type(e).__name__}: {str(e)[:120]}", flush=True)
@@ -288,20 +288,21 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     used = sk.name if sk else bname
     proxy = r.league if used == r.league else PROXY_LEAGUE.get(r.league, r.league)
 
-    ens = live_ensembles(r, reg.loc[ids], info)
+    src = dataclasses.replace(r, league=INPUTS_AS.get(r.league, r.league))  # whose clock and archives
+    ens = live_ensembles(src, reg.loc[ids], info)
     if ens.empty:
         raise RuntimeError("no forecast inputs (every dynamical.org archive failed)")
     # the new leagues' table rows have neither the sibling's Open-Meteo block
     # nor the dynamical.org GFS fill (dynom harvests the older leagues only),
     # so their live rows get neither: same inputs as the rows the model saw
     new_league = r.league in NEW_LEAGUES
-    det = pd.DataFrame() if new_league else sibling_det(r, info)
+    det = pd.DataFrame() if new_league or r.league in netmodel.ALONE else sibling_det(r, info)
     det = det.assign(round_date=r.round_date) if len(det) else det
     X = assemble(ens, det, r.league)
     try:  # hourly-GFS timing and neighbourhood (nbhd.py); the models take the gap when it fails
         from . import nbhd
 
-        g = nbhd.for_round(r.league, r.round_date, reg.loc[ids], latest=True)
+        g = nbhd.for_round(src.league, r.round_date, reg.loc[ids], latest=True)
         if len(g):
             X = X.merge(g.drop(columns="round_date"), on=["station_id", "horizon_h"], how="left")
         info["gfsx_rows"] = int(len(g))
@@ -311,7 +312,7 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     try:  # storm wind and moisture during the snow (wndx.py), same run rule
         from . import wndx
 
-        w = wndx.for_round(r.league, r.round_date, reg.loc[ids], latest=True)
+        w = wndx.for_round(src.league, r.round_date, reg.loc[ids], latest=True)
         if len(w):
             X = X.merge(w.drop(columns="round_date"), on=["station_id", "horizon_h"], how="left")
         info["wndx_rows"] = int(len(w))
@@ -321,7 +322,7 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     # the nh table has Open-Meteo's GFS filled from dynamical.org (dynom.py),
     # so X gets the same fill; new-league rows were trained without it
     if used == "nh" and not new_league:
-        X = _dynom_fill(X, r, reg.loc[ids], info)
+        X = _dynom_fill(X, src, reg.loc[ids], info)
 
     t0 = fallback.predict_ens(X)
     t0["tier"] = "t0"
@@ -337,6 +338,8 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     pred = _with_density(pred, X)
     pred["raw_in"] = pred["model_in"] = pred["snowfall_in"]
     pred, info["net"] = _net_layer(pred, X, r, reg.loc[ids], set(feat_ids))
+    if r.league in netmodel.ALONE and pred["net_in"].notna().mean() < 0.5:
+        raise RuntimeError(f"no network models for {r.key}: the main stack is not good enough there")
     # scale on our own resolved rounds, only where it has paid (online.LEAGUES);
     # raw_in keeps the model's output, which the factor is learned on
     if r.league in online.LEAGUES:

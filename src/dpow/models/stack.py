@@ -46,6 +46,8 @@ GRID = np.round(np.arange(0.0, 0.81, 0.1), 2)  # partner weight; ours keeps >= 0
 
 CONSENSUS, NBM = "baseline-consensus", "baseline-nbm"
 FIXED_W = 0.5
+# the network models (netmodel.ALONE) already see the public GEM, GFS and UKMO
+FIXED_WS = {"nohrsc": 1 / 3}
 # league -> (partners and their shares, every station or the network only).
 # A partner without a row hands its share to the others.
 FIXED: dict[str, tuple[dict[str, float], bool]] = {
@@ -53,6 +55,7 @@ FIXED: dict[str, tuple[dict[str, float], bool]] = {
     "observers": ({CONSENSUS: 1.0}, False),
     "alps": ({CONSENSUS: 1.0}, False),
     "resorts-na": ({NBM: 1.0}, True),
+    "nohrsc": ({CONSENSUS: 1.0}, True),
 }
 
 
@@ -150,7 +153,8 @@ def apply(pred: pd.DataFrame, league: str, d: date) -> tuple[pd.DataFrame, dict 
 
 
 def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, float]) -> tuple[pd.DataFrame, dict]:
-    """Half ours, half the partners' weighted mean, at the rows they cover."""
+    """Half ours (or FIXED_WS), half the partners' weighted mean, at the rows they cover."""
+    w = FIXED_WS.get(league, FIXED_W)
     base = _baselines(league, d)
     key = pd.MultiIndex.from_frame(pred[["station_id", "horizon_h"]])
     tot, wsum = np.zeros(len(pred)), np.zeros(len(pred))
@@ -164,11 +168,11 @@ def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, floa
         wsum[ok] += share
         used.append(name)
     has = (wsum > 0) & pred["snowfall_in"].notna().to_numpy()
-    info = {"fixed": "+".join(used) or None, "fixed_w": FIXED_W, "fixed_rows": int(has.sum())}
+    info = {"fixed": "+".join(used) or None, "fixed_w": round(w, 3), "fixed_rows": int(has.sum())}
     p = pred.copy()
     if has.any():
         old = p.loc[has, "snowfall_in"]
-        new = (1 - FIXED_W) * old + FIXED_W * tot[has] / wsum[has]
+        new = (1 - w) * old + w * tot[has] / wsum[has]
         ratio = (new / old.where(old > 0.05)).clip(0.5, 2.0).fillna(1.0)
         # the median must stay the median: the schema step sorts the
         # quantiles, and would otherwise put our old p75 in its place
@@ -177,7 +181,7 @@ def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, floa
         for c in ("p75", "p90"):
             p.loc[has, c] = np.maximum(p.loc[has, c] * ratio, new)
         p.loc[has, "snowfall_in"] = p.loc[has, "p50"] = new
-    print(f"stack {league}: fixed {info['fixed']} w={FIXED_W}, {int(has.sum())} of {len(p)} rows", flush=True)
+    print(f"stack {league}: fixed {info['fixed']} w={w:.2f}, {int(has.sum())} of {len(p)} rows", flush=True)
     return p, info
 
 

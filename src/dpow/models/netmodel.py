@@ -23,9 +23,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .. import QCOLS, league_code
+from .. import PROXY_LEAGUE, QCOLS, league_code
 
 SERVE: frozenset[str] = frozenset()  # leagues whose bundle is served, not only logged
+# leagues forecast by the learners alone, at every station: the main stack
+# scores below the public consensus there
+ALONE: frozenset[str] = frozenset({"nohrsc"})
 KEY = ["station_id", "horizon_h"]
 REFS = ("gefs_snow_q50", "ecens_snow_q50")
 NEED = "nbmx_ctr"
@@ -64,7 +67,7 @@ def _public(X: pd.DataFrame, league: str, d: date) -> pd.DataFrame:
 def predict(models: list[dict], X: pd.DataFrame, league: str, d: date) -> pd.DataFrame:
     """One column per learner, on X's rows."""
     X = X.reset_index(drop=True).copy()
-    X["league_code"] = league_code(league)
+    X["league_code"] = league_code(PROXY_LEAGUE.get(league, league))
     X["ref_snow"] = X[[c for c in REFS if c in X]].median(axis=1)
     if any("pub_mean" in m["feats"] for m in models):
         X = _public(X, league, d)
@@ -90,19 +93,21 @@ def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: s
     models = load(league) if models is None else models
     if not models or nbm is None or not len(nbm):
         return pred, None
-    X = X[~X["station_id"].isin(featured)]
+    if league not in ALONE:
+        X = X[~X["station_id"].isin(featured)]
     X = X.drop(columns=[c for c in X if c.startswith("nbmx_")])
     X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="inner")
     X = X[X[NEED].notna()].reset_index(drop=True)
     if X.empty:
         return pred, None
     ours = pred.set_index(KEY)["snowfall_in"].reindex(pd.MultiIndex.from_frame(X[KEY])).to_numpy(float)
-    mean = pd.Series(np.column_stack([predict(models, X, league, d).to_numpy(), ours]).mean(axis=1),
+    P = predict(models, X, league, d).to_numpy()
+    mean = pd.Series((P if league in ALONE else np.column_stack([P, ours])).mean(axis=1),
                      index=pd.MultiIndex.from_frame(X[KEY]))
     v = mean.reindex(pd.MultiIndex.from_frame(pred[KEY])).to_numpy()
     has = np.isfinite(v)
     pred["net_in"] = v
-    served = league in SERVE
+    served = league in SERVE or league in ALONE
     if served and has.any():
         old, new = pred.loc[has, "snowfall_in"], pd.Series(v[has], index=pred.index[has])
         ratio = (new / old.where(old > 0.05)).clip(0.5, 2.0).fillna(1.0)
