@@ -172,11 +172,16 @@ def _read(init: pd.Timestamp, st: pd.DataFrame):
         vals, key = decode(msg)
         if idx is None or key != key0:
             idx, key0 = cells(key, st["latitude"].to_numpy(), st["longitude"].to_numpy()), key
-        per_h = np.nan_to_num(vals[idx]).clip(min=0) * IN_PER_M / 6.0  # (n, 9)
+        per_h = vals[idx].clip(min=0) * IN_PER_M / 6.0  # (n, 9); a missing cell stays NaN, not zero snow
         for k in range(6):
             hours.append(per_h)
             mids.append(init + pd.Timedelta(hours=step - 6 + k + 0.5))
     return np.stack(hours, 2).astype("float32"), np.array(mids, dtype="datetime64[ns]")
+
+
+def wsum(a: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Sum over the hours in `w`; NaN where one of *those* hours is missing."""
+    return np.where(w, a, 0.0).sum(-1)
 
 
 def features(init: pd.Timestamp, st: pd.DataFrame, round_date: date) -> pd.DataFrame:
@@ -190,11 +195,11 @@ def features(init: pd.Timestamp, st: pd.DataFrame, round_date: date) -> pd.DataF
     for h in HORIZONS:
         w = (r >= 0) & (r < h)
         full = w.sum(1) >= h - 1
-        tot = (snow * w[:, None, :]).sum(2)  # (n, 9)
+        tot = wsum(snow, w[:, None, :])  # (n, 9)
         f = pd.DataFrame({
             "ctr": tot[:, 4], "max": tot.max(1), "mean9": tot.mean(1),
-            "last12": (c * (w & (r >= h - 12))).sum(1),
-            "pre12": (c * ((r >= -12) & (r < 0))).sum(1), "post6": (c * ((r >= h) & (r < h + 6))).sum(1),
+            "last12": wsum(c, w & (r >= h - 12)),
+            "pre12": wsum(c, (r >= -12) & (r < 0)), "post6": wsum(c, (r >= h) & (r < h + 6)),
         }, index=st.index).astype("float32")
         f[~full] = np.nan
         f.columns = [f"{PREFIX}_{k}" for k in f.columns]

@@ -80,3 +80,25 @@ def test_alternative_row_scanning_is_undone():
         eccodes.codes_release(gid)
     vals, _ = nbmx.decode(msg)
     np.testing.assert_allclose(vals, geo.reshape(-1))
+
+
+def test_a_missing_hour_is_missing_only_in_the_windows_that_need_it():
+    from dpow.nbmx import wsum
+
+    a = np.array([[1.0, np.nan, 2.0, 3.0]])
+    assert np.isnan(wsum(a, np.array([[True, True, False, False]]))[0])
+    assert wsum(a, np.array([[False, False, True, True]]))[0] == 5.0
+
+
+def test_missing_nbm_lead_drops_the_window_instead_of_zero_snow(monkeypatch):
+    st = pd.DataFrame({"latitude": [40.0], "longitude": [-111.0]}, index=pd.Index(["a"], name="station_id"))
+    init = pd.Timestamp("2025-12-15 12:00")
+    mids = np.array([init + pd.Timedelta(hours=k + 0.5) for k in range(96)], dtype="datetime64[ns]")
+    snow = np.full((1, 9, 96), 0.1, "float32")
+    snow[:, :, 40:46] = np.nan  # local hours 28-34: inside 48 and 72 h, outside 24 h
+    monkeypatch.setattr(nbmx, "_read", lambda i, s: (snow, mids))
+    monkeypatch.setattr(nbmx, "_local_hours",
+                        lambda mid, s, d: ((pd.DatetimeIndex(mid) - pd.Timestamp(d)) / pd.Timedelta(hours=1))
+                        .to_numpy()[None, :].astype("float32"))
+    out = nbmx.features(init, st, date(2025, 12, 16)).set_index("horizon_h")
+    assert list(out.index) == [24] and out.loc[24, "nbmx_ctr"] == pytest.approx(2.4)

@@ -27,6 +27,7 @@ import pandas as pd
 
 from .ens_features import MM_PER_IN, init_for_round, slr_2m
 from .nbhd import _local_hours
+from .nbmx import wsum
 
 NAME = "hrrr"
 PREFIX = "hrrx"
@@ -68,12 +69,12 @@ def _read(init: pd.Timestamp, st: pd.DataFrame, retries: int = 5):
     keep = dt > 0
     sec = (dt[keep] * 3600).astype("float32")
     arr = lambda n: v[n].transpose("pt", "lead_time").to_numpy().astype("float32")[:, keep]  # noqa: E731
-    liq = np.nan_to_num(arr("precipitation_surface")).clip(min=0) * sec
+    liq = arr("precipitation_surface").clip(min=0) * sec  # a missing hour stays NaN, not zero snow
     t = arr("temperature_2m")
     fz = arr("percent_frozen_precipitation_surface") / 100.0
     fz = np.clip(np.nan_to_num(np.where(np.isfinite(fz), fz, 1.0 / (1.0 + np.exp((t - 1.0) / 0.5)))), 0, 1)
-    snow = liq * fz * slr_2m(np.nan_to_num(t)) / MM_PER_IN
-    nat = np.nan_to_num(arr("snowfall_surface")).clip(min=0) * sec * 1000 / MM_PER_IN
+    snow = np.where(liq == 0, 0.0, liq * fz * np.where(np.isfinite(t), slr_2m(np.nan_to_num(t)), np.nan)) / MM_PER_IN
+    nat = arr("snowfall_surface").clip(min=0) * sec * 1000 / MM_PER_IN
     mid = (pd.Timestamp(init) + pd.to_timedelta(lead_h[keep] - dt[keep] / 2, unit="h")).to_numpy()
     return snow[inv], nat[inv], mid
 
@@ -83,15 +84,15 @@ def features(init: pd.Timestamp, st: pd.DataFrame, round_date: date) -> pd.DataF
     r = _local_hours(mid, st, round_date)  # (n, L)
     w = (r >= 0) & (r < H)
     full = w.sum(1) >= H - 1
-    tot = (snow * w[:, None, :]).sum(2)
-    ntot = (nat * w[:, None, :]).sum(2)
+    tot = wsum(snow, w[:, None, :])
+    ntot = wsum(nat, w[:, None, :])
     c = snow[:, 4, :]
-    three = np.stack([(c * (w & (r >= a) & (r < a + 3))).sum(1) for a in range(0, H - 2)], 1)
+    three = np.stack([wsum(c, w & (r >= a) & (r < a + 3)) for a in range(0, H - 2)], 1)
     f = pd.DataFrame({
         "ctr": tot[:, 4], "max": tot.max(1), "nat": ntot[:, 4], "nat_max": ntot.max(1),
-        "first12": (c * (w & (r < 12))).sum(1), "last12": (c * (w & (r >= H - 12))).sum(1),
-        "pre12": (c * ((r >= -12) & (r < 0))).sum(1), "post6": (c * ((r >= H) & (r < H + 6))).sum(1),
-        "peak3": three.max(1), "hours": ((c > 0.01) & w).sum(1),
+        "first12": wsum(c, w & (r < 12)), "last12": wsum(c, w & (r >= H - 12)),
+        "pre12": wsum(c, (r >= -12) & (r < 0)), "post6": wsum(c, (r >= H) & (r < H + 6)),
+        "peak3": three.max(1), "hours": wsum(np.where(np.isnan(c), np.nan, c > 0.01), w),
     }, index=st.index).astype("float32")
     f[~full] = np.nan
     f.columns = [f"{PREFIX}_{k}" for k in f.columns]

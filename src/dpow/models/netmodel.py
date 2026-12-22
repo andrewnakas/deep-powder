@@ -1,0 +1,113 @@
+"""A second opinion for the network stations: models fitted for the sites that
+never get the multi-model Open-Meteo block, with the National Blend's site
+cells (nbmx.py) as input.
+
+The main stack is fitted, weighted and gated on the featured stations. These
+learners are fitted at equal weight with that block blanked, so they see in
+training what a network row has live. The forecast is the plain mean of the
+main stack and every learner in the bundle. Featured rows are never touched:
+there every such mix scored worse than the stack alone.
+
+Leagues in `SERVE` get the mean as our forecast, before the fixed blend with
+the public baselines. Any other league with a bundle only logs it (`net_in` in
+history/), so a change can be watched on live rounds before it counts.
+A row without NBM keeps the main stack's number.
+"""
+
+from __future__ import annotations
+
+import pickle
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .. import QCOLS, league_code
+
+SERVE: frozenset[str] = frozenset()  # leagues whose bundle is served, not only logged
+KEY = ["station_id", "horizon_h"]
+REFS = ("gefs_snow_q50", "ecens_snow_q50")
+NEED = "nbmx_ctr"
+# public baselines that carry the models of the featured stations' block
+PUBLIC = {"baseline-gem": "snow__gem_seamless", "baseline-gfs": "snow__gfs_seamless",
+          "baseline-ukmo": "snow__ukmo_seamless"}
+
+
+def path(league: str) -> Path:
+    from .. import store
+
+    return store.MODELS / f"net__{league}.pkl"
+
+
+def load(league: str) -> list[dict] | None:
+    """[{learner, feats, ratio, model, n}, ...] or None when there is no bundle."""
+    p = path(league)
+    return pickle.loads(p.read_bytes()) if p.exists() else None
+
+
+def _public(X: pd.DataFrame, league: str, d: date) -> pd.DataFrame:
+    from .stack import _baselines
+
+    base = _baselines(league, d)
+    key = pd.MultiIndex.from_frame(X[KEY])
+    for name, col in PUBLIC.items():
+        if name in base:
+            v = pd.to_numeric(base[name]["snowfall_in"], errors="coerce").reindex(key).to_numpy(float)
+            X[col] = np.where(np.isfinite(v), v, X[col] if col in X else np.nan)
+        elif col not in X:
+            X[col] = np.nan
+    p = X[list(PUBLIC.values())]
+    return X.assign(pub_mean=p.mean(axis=1), pub_max=p.max(axis=1), pub_n=p.notna().sum(axis=1).astype("float32"))
+
+
+def predict(models: list[dict], X: pd.DataFrame, league: str, d: date) -> pd.DataFrame:
+    """One column per learner, on X's rows."""
+    X = X.reset_index(drop=True).copy()
+    X["league_code"] = league_code(league)
+    X["ref_snow"] = X[[c for c in REFS if c in X]].median(axis=1)
+    if any("pub_mean" in m["feats"] for m in models):
+        X = _public(X, league, d)
+    out = {}
+    for i, m in enumerate(models):
+        Z = X.assign(stn_ratio=X["station_id"].map(pd.Series(m["ratio"])))
+        Z = pd.concat([Z, pd.DataFrame(np.nan, index=Z.index, columns=[c for c in m["feats"] if c not in Z])], axis=1)
+        if m["learner"] == "nn":
+            v = m["model"].predict(Z)["nn_q50"]
+        else:
+            import lightgbm as lgb
+
+            v = lgb.Booster(model_str=m["model"]).predict(Z[m["feats"]].astype("float32"))
+        out[f"{i}_{m['learner']}"] = np.clip(np.asarray(v, float), 0, 200)
+    return pd.DataFrame(out, index=X.index)
+
+
+def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: set[str],
+          nbm: pd.DataFrame, models: list[dict] | None = None) -> tuple[pd.DataFrame, dict | None]:
+    """Adds `net_in` (NaN where this layer has no say) and, in a served league,
+    puts it in place of the median at those rows."""
+    pred = pred.reset_index(drop=True).assign(net_in=np.nan)
+    models = load(league) if models is None else models
+    if not models or nbm is None or not len(nbm):
+        return pred, None
+    X = X[~X["station_id"].isin(featured)]
+    X = X.drop(columns=[c for c in X if c.startswith("nbmx_")])
+    X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="inner")
+    X = X[X[NEED].notna()].reset_index(drop=True)
+    if X.empty:
+        return pred, None
+    ours = pred.set_index(KEY)["snowfall_in"].reindex(pd.MultiIndex.from_frame(X[KEY])).to_numpy(float)
+    mean = pd.Series(np.column_stack([predict(models, X, league, d).to_numpy(), ours]).mean(axis=1),
+                     index=pd.MultiIndex.from_frame(X[KEY]))
+    v = mean.reindex(pd.MultiIndex.from_frame(pred[KEY])).to_numpy()
+    has = np.isfinite(v)
+    pred["net_in"] = v
+    served = league in SERVE
+    if served and has.any():
+        old, new = pred.loc[has, "snowfall_in"], pd.Series(v[has], index=pred.index[has])
+        ratio = (new / old.where(old > 0.05)).clip(0.5, 2.0).fillna(1.0)
+        for c in [c for c in QCOLS if c != "p50"]:
+            side = np.minimum if int(c[1:]) < 50 else np.maximum
+            pred.loc[has, c] = side(pred.loc[has, c] * ratio, new)
+        pred.loc[has, "snowfall_in"] = pred.loc[has, "p50"] = new
+    return pred, {"rows": int(has.sum()), "learners": [m["learner"] for m in models], "served": served}
