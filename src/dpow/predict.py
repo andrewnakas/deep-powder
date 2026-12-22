@@ -26,7 +26,7 @@ from . import HORIZONS, NEW_LEAGUES, NH_LEAGUES, OWN_BUNDLE_LEAGUES, PROXY_LEAGU
 from .contract import Round, stations
 from .dataset import KEYS, assemble
 from .ens_features import features_for_init, init_for_round
-from .models import fallback, gbm, learners, stack, stacker
+from .models import fallback, gbm, learners, online, stack, stacker
 from .sources import dynamical
 from .store import MODELS
 
@@ -337,6 +337,11 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     pred = _with_density(pred, X)
     pred["raw_in"] = pred["model_in"] = pred["snowfall_in"]
     pred, info["net"] = _net_layer(pred, X, r, reg.loc[ids], set(feat_ids))
+    # scale on our own resolved rounds, only where it has paid (online.LEAGUES);
+    # raw_in keeps the model's output, which the factor is learned on
+    if r.league in online.LEAGUES:
+        pred = online.apply(pred, r.league, r.round_date)
+        pred["model_in"] = pred["snowfall_in"]
     # blend with the public baseline that has complemented our model best on
     # our own resolved rounds (models/stack.py: off below MIN_ROUNDS rounds
     # or MIN_GAIN). Live replay 2026-11-19 (17 stations rounds, opm/ope raw):

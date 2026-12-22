@@ -34,6 +34,12 @@ from ..truth import resolved_rounds
 # snowfall_in, tier). The factor is fit on raw_in, so it is not compounded.
 HISTORY = ROOT / "history"
 
+# Where the layer is switched on. Walk-forward over 27 resorts-na rounds
+# (2026-11-17..12-17, NBM blend applied after) it took pooled skill from 31.4 to
+# 33.0, +1.6 [0.7, 2.4]: resort reports run well above every model. In the other
+# leagues it changed skill by +0.3 to -2.2, so they are left alone.
+LEAGUES = frozenset({"resorts-na"})
+
 LOOKBACK_ROUNDS = 30
 MIN_ROUNDS = 8  # resolved rounds of ours before any correction
 ROUND_K = 20.0  # rounds of pseudo-evidence for "no correction"
