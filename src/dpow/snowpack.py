@@ -110,7 +110,8 @@ def features(keys: pd.DataFrame, obs: pd.DataFrame | None = None) -> pd.DataFram
     recent = (want >= newest).to_numpy()  # an old gap in the archive is not a late reading
     late = (recent & ((want > newest).to_numpy() | (have < LATE_SHARE * before))).astype(int) if STALE_OK else 0
     if np.any(late):
-        print(f"snowpack: most stations have no reading yet for {int(np.sum(late))} keys; using the day before", flush=True)
+        print(f"snowpack: no reading yet at most stations for {int(np.sum(late))} keys; using the day before",
+              flush=True)
 
     def at(lag: int, col: str) -> np.ndarray:
         idx = pd.MultiIndex.from_arrays([k["station_id"], rd - pd.to_timedelta(LAG_DAYS + lag + late, unit="D")])
