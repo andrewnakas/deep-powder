@@ -94,3 +94,20 @@ def test_snowpack_falls_back_a_day_when_the_reading_is_not_out():
     assert f.loc[date(2026, 11, 14), "sp_depth"] == 20  # D-2 = 11-12 exists
     assert f.loc[date(2026, 11, 15), "sp_depth"] == 20  # D-2 = 11-13 not out: 11-12 stands in
     assert f.loc[date(2026, 11, 15), "sp_new1"] == 5
+
+
+def test_snowpack_falls_back_when_only_a_few_stations_have_reported():
+    from dpow import snowpack
+
+    ids = [f"{i}:CO:SNTL" for i in range(4)]
+    obs = pd.DataFrame([{"station_id": s, "date": t, "SNWD": 10.0 + k, "WTEQ": 3.0, "TAVG": 25.0}
+                        for s in ids for k, t in enumerate(pd.date_range("2026-11-06", "2026-11-13"))])
+    keys = pd.DataFrame({"station_id": ids, "round_date": date(2026, 11, 15)})
+    first = obs[(obs["date"] < "2026-11-13") | (obs["station_id"] == ids[0])]
+    assert snowpack.features(keys, first)["sp_depth"].tolist() == [16.0] * 4  # one of four is in: the day before
+    most = obs[(obs["date"] < "2026-11-13") | (obs["station_id"] != ids[0])]
+    f = snowpack.features(keys, most).set_index("station_id")["sp_depth"]
+    assert np.isnan(f[ids[0]]) and f[ids[1]] == 17.0  # most are in: today's reading, as in training
+    gap = obs[(obs["date"] != "2026-11-10") | (obs["station_id"] == ids[0])]
+    f = snowpack.features(keys.assign(round_date=date(2026, 11, 12)), gap)["sp_depth"]
+    assert f.notna().sum() == 1  # an old gap is not a late reading
