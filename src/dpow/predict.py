@@ -262,7 +262,8 @@ def _dynom_fill(X: pd.DataFrame, r: Round, st: pd.DataFrame, info: dict) -> pd.D
         return X
 
 
-def _net_layer(pred: pd.DataFrame, X: pd.DataFrame, r: Round, st: pd.DataFrame, featured: set[str]):
+def _net_layer(pred: pd.DataFrame, X: pd.DataFrame, r: Round, st: pd.DataFrame, featured: set[str],
+               known: set[str] | None = None):
     """The network stations' own models (models/netmodel.py), where the league
     has a bundle. A failure leaves the main forecast as it was."""
     from . import nbmx
@@ -271,8 +272,9 @@ def _net_layer(pred: pd.DataFrame, X: pd.DataFrame, r: Round, st: pd.DataFrame, 
         models = netmodel.load(INPUTS_AS.get(r.league, r.league))
         if not models:
             return pred.assign(net_in=np.nan), None
-        nbm = nbmx.for_round(INPUTS_AS.get(r.league, r.league), r.round_date, st, latest=True)
-        return netmodel.apply(pred, X, r.league, r.round_date, featured, nbm, models)
+        nbm = None if r.league in netmodel.NO_NBM else nbmx.for_round(
+            INPUTS_AS.get(r.league, r.league), r.round_date, st, latest=True)
+        return netmodel.apply(pred, X, r.league, r.round_date, featured, nbm, models, known)
     except Exception as e:
         print(f"  network models failed: {type(e).__name__}: {str(e)[:120]}", flush=True)
         return pred.assign(net_in=np.nan), {"error": f"{type(e).__name__}: {str(e)[:120]}"}
@@ -337,7 +339,8 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     pred = plausibility_cap(pred, X, tops)
     pred = _with_density(pred, X)
     pred["raw_in"] = pred["model_in"] = pred["snowfall_in"]
-    pred, info["net"] = _net_layer(pred, X, r, reg.loc[ids], set(feat_ids))
+    known = set().union(*(fm.stn_ratio for fm in sk.finals)) if sk else None  # trained on by the main stack
+    pred, info["net"] = _net_layer(pred, X, r, reg.loc[ids], set(feat_ids), known)
     if r.league in netmodel.ALONE and pred["net_in"].notna().mean() < 0.5:
         raise RuntimeError(f"no network models for {r.key}: the main stack is not good enough there")
     # scale on our own resolved rounds, only where it has paid (online.LEAGUES);
@@ -349,7 +352,6 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     # our own resolved rounds (models/stack.py: off below MIN_ROUNDS rounds
     # or MIN_GAIN). Live replay 2026-11-19 (17 stations rounds, opm/ope raw):
     # an equal blend with baseline-consensus beat both raws by ~1.5 pooled.
-    known = set().union(*(fm.stn_ratio for fm in sk.finals)) if sk else None
     pred, info["stack"] = stack.apply(pred, r.league, r.round_date, known)
     pred = stack.odds(pred, r.league)
     pred = stack.spread(pred, r.league)

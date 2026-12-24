@@ -13,6 +13,19 @@ the public baselines. Any other league with a bundle only logs it (`net_in` in
 history/), so a change can be watched on live rounds before it counts.
 A row without NBM keeps the main stack's number, except in an `ALONE` league:
 in Alaska, which NBM's cells do not cover, the learners score far above it.
+
+The alps have no NBM (`NO_NBM`). Their main stack knew 142 of the 706 stations
+with published truth and forecasts far too much snow at whole networks it never
+saw, so there the learners, fitted on every station, stand in for it alone
+(`UNSEEN`) at the stations it was not trained on, and have no say at the rest.
+Pooled skill over winters 2022-24, each held out: 36.1 against 24.4 for the
+median model on the old sample. In winter 2025, scored once: 44.6 against 39.9
+for the same two learners on the old sample, +4.6 [2.5, 7.4], though the miss on
+days of 6 in+ was 5.78 in against 5.68. On 24 live rounds (2026-11-17..12-23), blended
+half and half with the consensus, at stations new to the main stack: +3.2
+[2.1, 4.0] over the forecast we sent; where it was trained they gained nothing.
+To serve them, set `stack.UNKNOWN_W["alps"]` to that half in the same change:
+its 0.8 was chosen for the main stack's output.
 """
 
 from __future__ import annotations
@@ -33,6 +46,8 @@ ALONE: frozenset[str] = frozenset({"nohrsc"})
 KEY = ["station_id", "horizon_h"]
 REFS = ("gefs_snow_q50", "ecens_snow_q50")
 NEED = "nbmx_ctr"
+NO_NBM: frozenset[str] = frozenset({"alps"})  # fitted without NBM's site cells
+UNSEEN: frozenset[str] = frozenset({"alps"})  # the learners alone, where the main stack was not trained
 # public baselines that carry the models of the featured stations' block
 PUBLIC = {"baseline-gem": "snow__gem_seamless", "baseline-gfs": "snow__gfs_seamless",
           "baseline-ukmo": "snow__ukmo_seamless"}
@@ -87,24 +102,33 @@ def predict(models: list[dict], X: pd.DataFrame, league: str, d: date) -> pd.Dat
 
 
 def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: set[str],
-          nbm: pd.DataFrame, models: list[dict] | None = None) -> tuple[pd.DataFrame, dict | None]:
+          nbm: pd.DataFrame | None, models: list[dict] | None = None,
+          known: set[str] | None = None) -> tuple[pd.DataFrame, dict | None]:
     """Adds `net_in` (NaN where this layer has no say) and, in a served league,
-    puts it in place of the median at those rows."""
+    puts it in place of the median at those rows. `known`: the stations the
+    main stack was trained on (an `UNSEEN` league needs it)."""
     pred = pred.reset_index(drop=True).assign(net_in=np.nan)
     models = load(league) if models is None else models
-    if not models or nbm is None or not len(nbm):
+    if not models or (league not in NO_NBM and (nbm is None or not len(nbm))):
+        return pred, None
+    if league in UNSEEN and not known:
         return pred, None
     if league not in ALONE:
         X = X[~X["station_id"].isin(featured)]
     X = X.drop(columns=[c for c in X if c.startswith("nbmx_")])
-    X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="left")
-    if league not in ALONE:
+    if league in UNSEEN:
+        X = X[~X["station_id"].isin(known)]
+    if league in NO_NBM:  # a row needs one of the ensembles, as for the main stack
+        X = X[X[[c for c in REFS if c in X]].notna().any(axis=1)].reset_index(drop=True)
+    else:
+        X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="left")
+    if league not in ALONE and league not in NO_NBM:
         X = X[X[NEED].notna()].reset_index(drop=True)
     if X.empty:
         return pred, None
     ours = pred.set_index(KEY)["snowfall_in"].reindex(pd.MultiIndex.from_frame(X[KEY])).to_numpy(float)
     P = predict(models, X, league, d).to_numpy()
-    mean = pd.Series((P if league in ALONE else np.column_stack([P, ours])).mean(axis=1),
+    mean = pd.Series((P if league in ALONE or league in UNSEEN else np.column_stack([P, ours])).mean(axis=1),
                      index=pd.MultiIndex.from_frame(X[KEY]))
     v = mean.reindex(pd.MultiIndex.from_frame(pred[KEY])).to_numpy()
     has = np.isfinite(v)
