@@ -57,3 +57,21 @@ def test_a_league_of_its_own_uses_the_learners_alone_everywhere():
     out, info = netmodel.apply(p, X, "nohrsc", date(2026, 12, 22), {"f"}, nbm, MODELS)
     # mean of 4 and 8: featured too, and "b", which NBM does not cover
     assert (out.snowfall_in == 6).all() and out.net_in.notna().all() and info["served"]
+
+
+def test_alps_learners_stand_in_only_where_the_main_stack_was_not_trained(monkeypatch):
+    p, X, _ = frame()
+    d = date(2026, 12, 22)
+    out, info = netmodel.apply(p, X, "alps", d, {"f"}, None, MODELS, {"a"})
+    # "b" is new: mean of 4 and 8, without ours; no NBM needed, nothing served yet
+    assert out[out.station_id == "b"].net_in.tolist() == [6.0, 6.0] and not info["served"]
+    assert out[out.station_id.isin(["a", "f"])].net_in.isna().all()
+    pd.testing.assert_frame_equal(out[p.columns], p)
+    # no ensemble at a row, or no word on who was trained: no say
+    out, info = netmodel.apply(p, X.assign(gefs_snow_q50=np.nan), "alps", d, {"f"}, None, MODELS, {"a"})
+    assert info is None and out.net_in.isna().all()
+    assert netmodel.apply(p, X, "alps", d, {"f"}, None, MODELS, None)[1] is None
+    monkeypatch.setattr(netmodel, "SERVE", frozenset({"alps"}))
+    out, _ = netmodel.apply(p, X, "alps", d, {"f"}, None, MODELS, {"a"})
+    assert (out[out.station_id == "b"].snowfall_in == 6).all()
+    pd.testing.assert_frame_equal(out[out.station_id != "b"][p.columns], p[p.station_id != "b"])
