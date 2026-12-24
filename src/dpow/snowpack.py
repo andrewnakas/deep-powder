@@ -24,6 +24,7 @@ import pandas as pd
 LEAGUES = ("stations",)
 LAG_DAYS = 2  # newest usable daily reading: D-2
 STALE_OK = True  # fall back one day when the D-2 reading is not out yet
+LATE_SHARE = 0.5  # "not out yet": under this share of the stations that reported the day before
 ELEMENTS = ("SNWD", "WTEQ", "TAVG")
 COLS = ("sp_depth", "sp_swe", "sp_density", "sp_new1", "sp_new3", "sp_depth_chg3", "sp_tavg", "sp_bare")
 AWDB_SUFFIXES = (":SNTL", ":SNTLT", ":MSNT")  # networks AWDB serves (not CDEC)
@@ -98,13 +99,19 @@ def features(keys: pd.DataFrame, obs: pd.DataFrame | None = None) -> pd.DataFram
     o.loc[(o["SNWD"] < 0) | (o["SNWD"] > 400), "SNWD"] = np.nan
 
     # An early pass runs before the D-2 end-of-day reading is published (it
-    # appears around 08Z on D-1). Training always has that reading, so a
-    # forecast without it is one the model never saw; yesterday's pack is the
-    # closer stand-in. Only round dates with no D-2 reading at all are shifted.
+    # appears around 08Z on D-1, a few stations first). Training always has that
+    # reading, so a forecast without it is one the model never saw; yesterday's
+    # pack is the closer stand-in. Only round dates where most stations are
+    # still to report are shifted, and then all of their stations are.
+    n = o["SNWD"].notna().groupby(level="date").sum()
     newest = o.index.get_level_values("date").max()
-    late = ((rd - pd.Timedelta(days=LAG_DAYS)) > newest).to_numpy().astype(int) if STALE_OK else 0
+    want = rd - pd.Timedelta(days=LAG_DAYS)
+    have, before = (n.reindex(want - pd.Timedelta(days=i)).fillna(0).to_numpy() for i in (0, 1))
+    recent = (want >= newest).to_numpy()  # an old gap in the archive is not a late reading
+    late = (recent & ((want > newest).to_numpy() | (have < LATE_SHARE * before))).astype(int) if STALE_OK else 0
     if np.any(late):
-        print(f"snowpack: no reading yet for {int(np.sum(late))} keys; using the day before", flush=True)
+        print(f"snowpack: no reading yet at most stations for {int(np.sum(late))} keys; using the day before",
+              flush=True)
 
     def at(lag: int, col: str) -> np.ndarray:
         idx = pd.MultiIndex.from_arrays([k["station_id"], rd - pd.to_timedelta(LAG_DAYS + lag + late, unit="D")])
