@@ -16,12 +16,19 @@ where the last one stopped.
 Reading is chunk-bound: the stores' chunks span 4-60 degrees. All ~1,000
 stations of a league cost about twice what its 45-100 featured ones do
 (ECMWF ENS, one run: 40 s for 45 stations, 80 s for 996).
+
+`<league>-new` is a second set of units, `...__<league>-new__<YYYY-MM>`: the
+stations of `new_stations.csv`, which PowderBench added after the `-all` units
+were made. They also carry the hourly-GFS and storm-wind features (`gfsx`,
+`wndx`), whose own files are per league and winter and closed to new stations.
 """
 
 from __future__ import annotations
 
 import time
 from datetime import date
+from importlib import import_module
+from pathlib import Path
 
 import pandas as pd
 
@@ -29,6 +36,10 @@ from . import WORK, store
 
 ARCH = WORK / "arch"
 ALL = "-all"
+NEW = "-new"
+NEW_LIST = Path(__file__).with_name("new_stations.csv")
+EXTRA = {"gfsx": "nbhd", "wndx": "wndx"}  # per-round features of other modules, `-new` units only
+EXTRA_FROM = pd.Period("2022-10", freq="M")  # where the other stations' files start
 PREFIX = "arch"
 NH_MONTHS = (10, 11, 12, 1, 2, 3, 4, 5)
 SH_MONTHS = (5, 6, 7, 8, 9, 10)
@@ -42,7 +53,20 @@ KEYS = ["station_id", "round_date", "horizon_h"]
 def unit_name(ds: str, league: str, month: pd.Period) -> str:
     from .sources.dynamical import DATASETS
 
-    return f"ens__{ds}{DATASETS[ds].tag}__{league}{ALL}__{month}.parquet"
+    tag = ds if ds in EXTRA else f"{ds}{DATASETS[ds].tag}"
+    return f"ens__{tag}__{league if league.endswith(NEW) else league + ALL}__{month}.parquet"
+
+
+def unit_stations(league: str) -> tuple[str, pd.DataFrame]:
+    """-> the league itself and the stations its units hold."""
+    from .contract import stations
+
+    base = league.removesuffix(NEW)
+    st = stations(base)
+    if base != league:
+        new = pd.read_csv(NEW_LIST)
+        st = st[st.index.isin(new.loc[new["league"] == base, "station_id"])]
+    return base, st
 
 
 def release(month: pd.Period) -> str:
@@ -62,14 +86,18 @@ def units(leagues: list[str], end: date, datasets: list[str] | None = None) -> l
 
     out = []
     for lg in leagues:
-        only_new_ecens = _all_featured(lg)  # nothing beyond the sibling's units, except older ECMWF ENS
+        new = lg.endswith(NEW)
+        only_new_ecens = not new and _all_featured(lg)  # nothing beyond the sibling's units, except older ECMWF ENS
         months = SH_MONTHS if lg in ("era5", "resorts") else NH_MONTHS
-        for ds, spec in DATASETS.items():
-            if (datasets and ds not in datasets) or not applies(ds, lg):
+        first = {ds: spec.first_init for ds, spec in DATASETS.items() if applies(ds, lg.removesuffix(NEW))}
+        if new:
+            first |= {ds: EXTRA_FROM.start_time for ds in EXTRA}
+        for ds, start in first.items():
+            if datasets and ds not in datasets:
                 continue
             if only_new_ecens and ds != "ecens":
                 continue
-            for m in pd.period_range(spec.first_init, end, freq="M"):
+            for m in pd.period_range(start, end, freq="M"):
                 if m.month not in months or m.end_time.date() > end:
                     continue
                 if only_new_ecens and m >= SIBLING_ECENS_FROM:
@@ -83,10 +111,10 @@ def units(leagues: list[str], end: date, datasets: list[str] | None = None) -> l
 def harvest_unit(ds: str, league: str, month: pd.Period, deadline: float) -> pd.DataFrame | None:
     """All stations, every 2nd round date of the month (the sibling's dates);
     None when the time budget ran out."""
-    from .contract import stations
     from .ens_features import features_for_init, init_for_round
 
-    st = stations(league)
+    league, st = unit_stations(league)
+    extra = import_module(f"dpow.{EXTRA[ds]}") if ds in EXTRA else None
     # the sibling's units hold days 2, 4, ... of the month and the 1st of the next one
     one = pd.Timedelta(days=1)
     rounds = pd.date_range(month.start_time + one, month.end_time.normalize() + one, freq=f"{EVERY_N_DAYS}D").date
@@ -94,6 +122,11 @@ def harvest_unit(ds: str, league: str, month: pd.Period, deadline: float) -> pd.
     for rd in rounds:
         if time.time() > deadline:
             return None  # unfinished: redone next run (units are atomic)
+        if extra is not None:
+            f = extra.for_round(league, rd, st)
+            if len(f):
+                frames.append(f)
+            continue
         try:
             frames.append(features_for_init(ds, init_for_round(rd, league, ds), st, league, round_date=rd))
         except KeyError:  # run missing from the archive
@@ -153,7 +186,8 @@ def pull(leagues: list[str], datasets: list[str] | None = None) -> None:
     for t in releases():
         for lg in leagues:
             for tag in tags:
-                store.pull(t, ARCH, f"ens__{tag}__{lg}{ALL}__*.parquet", overwrite=False)
+                for kind in (ALL, NEW):
+                    store.pull(t, ARCH, f"ens__{tag}__{lg}{kind}__*.parquet", overwrite=False)
 
 
 def load(league: str, datasets: list[str] | None = None) -> pd.DataFrame:
@@ -163,7 +197,8 @@ def load(league: str, datasets: list[str] | None = None) -> pd.DataFrame:
 
     out = None
     for ds in datasets or DATASETS:
-        files = sorted(ARCH.glob(f"ens__{ds}{DATASETS[ds].tag}__{league}{ALL}__*.parquet"))
+        files = sorted(f for kind in (ALL, NEW)
+                       for f in ARCH.glob(f"ens__{ds}{DATASETS[ds].tag}__{league}{kind}__*.parquet"))
         if not files:
             continue
         f = pd.concat([pd.read_parquet(x) for x in files], ignore_index=True)

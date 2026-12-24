@@ -29,3 +29,20 @@ def test_round_dates_are_the_siblings(monkeypatch):
     arch.harvest_unit("gefs", "stations", pd.Period("2021-02", "M"), deadline=float("inf"))
     assert [d.day for d in seen] == list(range(2, 29, 2))
     assert arch.harvest_unit("gefs", "stations", pd.Period("2021-02", "M"), deadline=0) is None
+
+
+def test_new_stations_get_their_own_units(monkeypatch):
+    st = pd.DataFrame({"featured": [True, False, False]}, index=["a", "b", "c"])
+    monkeypatch.setattr("dpow.contract.stations", lambda lg: st)
+    monkeypatch.setattr(pd, "read_csv", lambda f: pd.DataFrame(
+        {"league": ["alps", "alps", "stations"], "station_id": ["b", "gone", "c"]}))
+    base, got = arch.unit_stations("alps-new")
+    assert base == "alps" and list(got.index) == ["b"]
+    assert list(arch.unit_stations("alps")[1].index) == ["a", "b", "c"]
+    u = arch.units(["alps-new"], date(2025, 2, 10))
+    assert {ds for ds, _, _ in u} >= {"gefs", "ecens", "gfsx", "wndx"} and "hrrr" not in {ds for ds, _, _ in u}
+    assert min(m for ds, _, m in u if ds == "gfsx") == arch.EXTRA_FROM
+    assert not any(ds in arch.EXTRA for ds, _, _ in arch.units(["alps"], date(2025, 2, 10)))
+    m = pd.Period("2024-12", "M")
+    assert arch.unit_name("gefs", "alps-new", m) == "ens__gefs__alps-new__2024-12.parquet"
+    assert arch.unit_name("gfsx", "alps-new", m) == "ens__gfsx__alps-new__2024-12.parquet"
