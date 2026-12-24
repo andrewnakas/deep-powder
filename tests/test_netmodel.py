@@ -75,3 +75,16 @@ def test_alps_learners_stand_in_only_where_the_main_stack_was_not_trained(monkey
     out, _ = netmodel.apply(p, X, "alps", d, {"f"}, None, MODELS, {"a"})
     assert (out[out.station_id == "b"].snowfall_in == 6).all()
     pd.testing.assert_frame_equal(out[out.station_id != "b"][p.columns], p[p.station_id != "b"])
+
+
+def test_stations_learners_stand_in_only_where_the_main_stack_was_not_trained():
+    p, X, nbm = frame()
+    d = date(2026, 12, 22)
+    out, info = netmodel.apply(p, X, "stations", d, {"f"}, nbm, MODELS, {"a"})
+    # "b" is new and outside NBM's cells: the learners alone all the same
+    assert out[out.station_id == "b"].net_in.tolist() == [6.0, 6.0] and not info["served"]
+    assert out[out.station_id.isin(["a", "f"])].net_in.isna().all()
+    pd.testing.assert_frame_equal(out[p.columns], p)
+    # no NBM anywhere is an outage: no say
+    out, info = netmodel.apply(p, X, "stations", d, {"f"}, nbm.assign(nbmx_ctr=np.nan), MODELS, {"a"})
+    assert info is None and out.net_in.isna().all()

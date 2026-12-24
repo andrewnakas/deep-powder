@@ -47,7 +47,7 @@ KEY = ["station_id", "horizon_h"]
 REFS = ("gefs_snow_q50", "ecens_snow_q50")
 NEED = "nbmx_ctr"
 NO_NBM: frozenset[str] = frozenset({"alps"})  # fitted without NBM's site cells
-UNSEEN: frozenset[str] = frozenset({"alps"})  # the learners alone, where the main stack was not trained
+UNSEEN: frozenset[str] = frozenset({"alps", "stations"})  # the learners alone, where the main stack was not trained
 # public baselines that carry the models of the featured stations' block
 PUBLIC = {"baseline-gem": "snow__gem_seamless", "baseline-gfs": "snow__gfs_seamless",
           "baseline-ukmo": "snow__ukmo_seamless"}
@@ -118,11 +118,13 @@ def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: s
     X = X.drop(columns=[c for c in X if c.startswith("nbmx_")])
     if league in UNSEEN:
         X = X[~X["station_id"].isin(known)]
-    if league in NO_NBM:  # a row needs one of the ensembles, as for the main stack
-        X = X[X[[c for c in REFS if c in X]].notna().any(axis=1)].reset_index(drop=True)
-    else:
+    if league not in NO_NBM:
         X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="left")
-    if league not in ALONE and league not in NO_NBM:
+        if league not in ALONE and not X[NEED].notna().any():
+            return pred, None  # an outage, not a site outside NBM's cells
+    if league in UNSEEN:  # a row needs one of the ensembles, as for the main stack
+        X = X[X[[c for c in REFS if c in X]].notna().any(axis=1)].reset_index(drop=True)
+    elif league not in ALONE:
         X = X[X[NEED].notna()].reset_index(drop=True)
     if X.empty:
         return pred, None
