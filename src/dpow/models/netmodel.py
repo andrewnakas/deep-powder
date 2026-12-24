@@ -111,6 +111,8 @@ def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: s
     models = load(league) if models is None else models
     if not models or (league not in NO_NBM and (nbm is None or not len(nbm))):
         return pred, None
+    if league not in ALONE and league not in NO_NBM and not nbm[NEED].notna().any():
+        return pred, None  # an outage, not a site outside NBM's cells
     if league in UNSEEN and not known:
         return pred, None
     if league not in ALONE:
@@ -120,8 +122,6 @@ def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: s
         X = X[~X["station_id"].isin(known)]
     if league not in NO_NBM:
         X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="left")
-        if league not in ALONE and not X[NEED].notna().any():
-            return pred, None  # an outage, not a site outside NBM's cells
     if league in UNSEEN:  # a row needs one of the ensembles, as for the main stack
         X = X[X[[c for c in REFS if c in X]].notna().any(axis=1)].reset_index(drop=True)
     elif league not in ALONE:
