@@ -349,7 +349,8 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     # our own resolved rounds (models/stack.py: off below MIN_ROUNDS rounds
     # or MIN_GAIN). Live replay 2026-11-19 (17 stations rounds, opm/ope raw):
     # an equal blend with baseline-consensus beat both raws by ~1.5 pooled.
-    pred, info["stack"] = stack.apply(pred, r.league, r.round_date)
+    known = set().union(*(fm.stn_ratio for fm in sk.finals)) if sk else None
+    pred, info["stack"] = stack.apply(pred, r.league, r.round_date, known)
     pred = stack.odds(pred, r.league)
     pred = stack.spread(pred, r.league)
 
