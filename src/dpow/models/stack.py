@@ -231,7 +231,8 @@ def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, floa
         for c in ("p75", "p90"):
             p.loc[has, c] = np.maximum(p.loc[has, c] * ratio, new)
         p.loc[has, "snowfall_in"] = p.loc[has, "p50"] = new
-    print(f"stack {league}: fixed {info['fixed']} mean w={info['fixed_mean_w']}, {int(has.sum())} of {len(p)} rows", flush=True)
+    print(f"stack {league}: fixed {info['fixed']} mean w={info['fixed_mean_w']}, "
+          f"{int(has.sum())} of {len(p)} rows", flush=True)
     return p, info
 
 
