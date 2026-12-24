@@ -26,6 +26,14 @@ half and half with the consensus, at stations new to the main stack: +3.2
 [2.1, 4.0] over the forecast we sent; where it was trained they gained nothing.
 To serve them, set `stack.UNKNOWN_W["alps"]` to that half in the same change:
 its 0.8 was chosen for the main stack's output.
+
+Stations and observers were refitted the same way, on every station with
+published truth instead of the old sample. In winter 2025, scored once, at
+network stations: stations 36.7 to 38.9, +2.3 [1.8, 2.7] (+3.2 [2.6, 3.8] at
+sites the old sample never had); observers 34.1 to 37.6, +3.5 [2.7, 4.1]. The
+miss on days of 6 in+ fell in both (4.66 to 4.19 in and 4.56 to 4.03 in). In
+the stations league the learners stand alone at sites the main stack was not
+trained on; in observers they are averaged with it.
 """
 
 from __future__ import annotations
