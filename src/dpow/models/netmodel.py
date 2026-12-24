@@ -26,6 +26,14 @@ half and half with the consensus, at stations new to the main stack: +3.2
 [2.1, 4.0] over the forecast we sent; where it was trained they gained nothing.
 To serve them, set `stack.UNKNOWN_W["alps"]` to that half in the same change:
 its 0.8 was chosen for the main stack's output.
+
+Stations and observers were refitted the same way, on every station with
+published truth instead of the old sample. In winter 2025, scored once, at
+network stations: stations 36.7 to 38.9, +2.3 [1.8, 2.7] (+3.2 [2.6, 3.8] at
+sites the old sample never had); observers 34.1 to 37.6, +3.5 [2.7, 4.1]. The
+miss on days of 6 in+ fell in both (4.66 to 4.19 in and 4.56 to 4.03 in). In
+the stations league the learners stand alone at sites the main stack was not
+trained on; in observers they are averaged with it.
 """
 
 from __future__ import annotations
@@ -47,7 +55,7 @@ KEY = ["station_id", "horizon_h"]
 REFS = ("gefs_snow_q50", "ecens_snow_q50")
 NEED = "nbmx_ctr"
 NO_NBM: frozenset[str] = frozenset({"alps"})  # fitted without NBM's site cells
-UNSEEN: frozenset[str] = frozenset({"alps"})  # the learners alone, where the main stack was not trained
+UNSEEN: frozenset[str] = frozenset({"alps", "stations"})  # the learners alone, where the main stack was not trained
 # public baselines that carry the models of the featured stations' block
 PUBLIC = {"baseline-gem": "snow__gem_seamless", "baseline-gfs": "snow__gfs_seamless",
           "baseline-ukmo": "snow__ukmo_seamless"}
@@ -111,6 +119,8 @@ def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: s
     models = load(league) if models is None else models
     if not models or (league not in NO_NBM and (nbm is None or not len(nbm))):
         return pred, None
+    if league not in ALONE and league not in NO_NBM and not nbm[NEED].notna().any():
+        return pred, None  # an outage, not a site outside NBM's cells
     if league in UNSEEN and not known:
         return pred, None
     if league not in ALONE:
@@ -118,11 +128,11 @@ def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: s
     X = X.drop(columns=[c for c in X if c.startswith("nbmx_")])
     if league in UNSEEN:
         X = X[~X["station_id"].isin(known)]
-    if league in NO_NBM:  # a row needs one of the ensembles, as for the main stack
-        X = X[X[[c for c in REFS if c in X]].notna().any(axis=1)].reset_index(drop=True)
-    else:
+    if league not in NO_NBM:
         X = X.merge(nbm.drop(columns="round_date", errors="ignore"), on=KEY, how="left")
-    if league not in ALONE and league not in NO_NBM:
+    if league in UNSEEN:  # a row needs one of the ensembles, as for the main stack
+        X = X[X[[c for c in REFS if c in X]].notna().any(axis=1)].reset_index(drop=True)
+    elif league not in ALONE:
         X = X[X[NEED].notna()].reset_index(drop=True)
     if X.empty:
         return pred, None
