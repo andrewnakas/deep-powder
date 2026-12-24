@@ -63,6 +63,14 @@ FIXED_WS = {"nohrsc": 1 / 3}
 # nohrsc in Alaska, without NBM: 17 rounds, skill 15.4 (weight chosen with the
 # scored round left out) against 13.2 for the consensus and 6.6 at one third
 ALASKA_W = {"nohrsc": 5 / 6}
+# Network stations by whether the main stack was trained on them (its
+# station_ratio has them), 2026-11-17..12-22, gain over one half everywhere:
+# trained on, a quarter: stations +1.2 [0.9, 1.7], observers +1.3 [0.7, 2.0],
+# alps +1.4 [0.4, 2.2]. Not trained on: only the alps gain from more (three in
+# four of them have no published truth; our raw forecast there runs far too high).
+# A station moves group by itself once a retrain includes it.
+KNOWN_W = {"stations": 0.25, "observers": 0.25, "alps": 0.25}
+UNKNOWN_W = {"alps": 0.8}
 # league -> (partners and their shares, every station or the network only).
 # A partner without a row hands its share to the others.
 FIXED: dict[str, tuple[dict[str, float], bool]] = {
@@ -152,14 +160,16 @@ def fit(league: str, before: date) -> dict | None:
     return best
 
 
-def apply(pred: pd.DataFrame, league: str, d: date) -> tuple[pd.DataFrame, dict | None]:
-    """The fixed blend where the league has one, the learned layer elsewhere."""
+def apply(pred: pd.DataFrame, league: str, d: date,
+          known: set[str] | None = None) -> tuple[pd.DataFrame, dict | None]:
+    """The fixed blend where the league has one, the learned layer elsewhere.
+    `known`: the stations the main stack was trained on, when there is one."""
     if league not in FIXED:
         return apply_learned(pred, league, d)
     pred = pred.reset_index(drop=True)
     shares, everyone = FIXED[league]
     net = pd.Series(True, index=pred.index) if everyone else ~pred["station_id"].isin(_featured(league))
-    out, info = apply_fixed(pred[net], league, d, shares)
+    out, info = apply_fixed(pred[net], league, d, shares, known)
     if net.all():
         return out, info
     kept, learned = apply_learned(pred[~net], league, d)
@@ -185,11 +195,15 @@ def spread(pred: pd.DataFrame, league: str) -> pd.DataFrame:
     return pred.assign(**{c: (m + k * (pred[c] - m).clip(lower=0)).clip(upper=200) for c in ("p75", "p90")})
 
 
-def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, float]) -> tuple[pd.DataFrame, dict]:
-    """Half ours (or FIXED_WS), half the partners' weighted mean, at the rows they cover."""
+def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, float],
+                known: set[str] | None = None) -> tuple[pd.DataFrame, dict]:
+    """Half ours (or FIXED_WS, KNOWN_W, UNKNOWN_W), half the partners' weighted mean, at the rows they cover."""
     w = FIXED_WS.get(league, FIXED_W)
     ak = pred["station_id"].str.contains(":AK:", regex=False).to_numpy(bool)
-    ws = np.where(ak, ALASKA_W.get(league, w), w)
+    ws = np.full(len(pred), w)
+    if known:
+        ws = np.where(pred["station_id"].isin(known), KNOWN_W.get(league, w), UNKNOWN_W.get(league, w))
+    ws = np.where(ak & (league in ALASKA_W), ALASKA_W.get(league, w), ws)
     base = _baselines(league, d)
     key = pd.MultiIndex.from_frame(pred[["station_id", "horizon_h"]])
     tot, wsum = np.zeros(len(pred)), np.zeros(len(pred))
@@ -203,7 +217,8 @@ def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, floa
         wsum[ok] += share
         used.append(name)
     has = (wsum > 0) & pred["snowfall_in"].notna().to_numpy()
-    info = {"fixed": "+".join(used) or None, "fixed_w": round(w, 3), "fixed_rows": int(has.sum())}
+    info = {"fixed": "+".join(used) or None, "fixed_w": round(w, 3), "fixed_rows": int(has.sum()),
+            "fixed_mean_w": round(float(ws[has].mean()), 3) if has.any() else None}
     p = pred.copy()
     if has.any():
         old = p.loc[has, "snowfall_in"]
@@ -216,7 +231,8 @@ def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, floa
         for c in ("p75", "p90"):
             p.loc[has, c] = np.maximum(p.loc[has, c] * ratio, new)
         p.loc[has, "snowfall_in"] = p.loc[has, "p50"] = new
-    print(f"stack {league}: fixed {info['fixed']} w={w:.2f}, {int(has.sum())} of {len(p)} rows", flush=True)
+    print(f"stack {league}: fixed {info['fixed']} mean w={info['fixed_mean_w']}, "
+          f"{int(has.sum())} of {len(p)} rows", flush=True)
     return p, info
 
 

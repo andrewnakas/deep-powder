@@ -71,6 +71,19 @@ def test_network_blend_leaves_featured_rows_untouched(monkeypatch):
     assert info["fixed_rows"] == 2 and list(out.station_id) == list(p.station_id)
 
 
+def test_stations_the_model_was_trained_on_keep_more_of_ours(monkeypatch):
+    _partners(monkeypatch, consensus=dict.fromkeys(["F1", "N1", "N2", "N3"], 6.0))
+    p = _pred()
+    for league, unknown in (("alps", 0.8), ("stations", 0.5), ("nohrsc", 1 / 3)):
+        out, _ = stack.apply(p, league, date(2026, 12, 22), known={"F1", "N1"})
+        w = np.array([0.0, 0.25, unknown, unknown])
+        if league == "nohrsc":  # its own models: the split does not apply
+            w[:] = 1 / 3
+        np.testing.assert_allclose(out.snowfall_in, (1 - w) * p.snowfall_in + w * 6.0)
+    out, _ = stack.apply(p, "alps", date(2026, 12, 22), known={"F1", "N1"})
+    pd.testing.assert_frame_equal(out[out.station_id == "F1"], p[p.station_id == "F1"])
+
+
 def test_nohrsc_keeps_two_thirds_of_ours_everywhere(monkeypatch):
     _partners(monkeypatch, consensus=dict.fromkeys(["F1", "N1", "N2", "N3"], 6.0))
     p = _pred()
