@@ -88,3 +88,13 @@ def test_stations_learners_stand_in_only_where_the_main_stack_was_not_trained():
     # no NBM anywhere is an outage: no say
     out, info = netmodel.apply(p, X, "stations", d, {"f"}, nbm.assign(nbmx_ctr=np.nan), MODELS, {"a"})
     assert info is None and out.net_in.isna().all()
+
+
+def test_a_served_league_never_borrows_another_leagues_models(tmp_path, monkeypatch):
+    import pickle
+
+    from dpow import store
+
+    monkeypatch.setattr(store, "MODELS", tmp_path)
+    (tmp_path / "net__observers.pkl").write_bytes(pickle.dumps([{"learner": "q50"}]))
+    assert netmodel.load("observers") and netmodel.load("nohrsc") is None
