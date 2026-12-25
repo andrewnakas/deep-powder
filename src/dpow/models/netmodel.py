@@ -68,7 +68,11 @@ def path(league: str) -> Path:
 
 
 def load(league: str) -> list[dict] | None:
-    """[{learner, feats, ratio, model, n}, ...] or None when there is no bundle."""
+    """[{learner, feats, ratio, model, n}, ...] or None when there is no bundle.
+
+    A served (`ALONE`) league has its own file and never borrows another's: the
+    observers bundle is only logged, so it is swapped freely, and nohrsc once
+    changed with it unseen. No file there means no forecast, not another model."""
     p = path(league)
     return pickle.loads(p.read_bytes()) if p.exists() else None
 

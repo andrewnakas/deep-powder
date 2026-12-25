@@ -269,7 +269,7 @@ def _net_layer(pred: pd.DataFrame, X: pd.DataFrame, r: Round, st: pd.DataFrame, 
     from . import nbmx
 
     try:
-        models = netmodel.load(INPUTS_AS.get(r.league, r.league))
+        models = netmodel.load(r.league)
         if not models:
             return pred.assign(net_in=np.nan), None
         nbm = None if r.league in netmodel.NO_NBM else nbmx.for_round(
