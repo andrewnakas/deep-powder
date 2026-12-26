@@ -28,7 +28,7 @@ It hurts in nordic, japan and world, which keep the learned layer alone.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -36,6 +36,7 @@ import pandas as pd
 from .. import QCOLS, ROOT, pb_checkout
 from ..contract import stations
 from ..truth import resolved_rounds
+from . import online
 
 HISTORY = ROOT / "history"
 SKIP = ("baseline-zeros", "baseline-climatology", "baseline-persistence")
@@ -50,11 +51,20 @@ GRID = np.round(np.arange(0.0, 0.81, 0.1), 2)  # partner weight; ours keeps >= 0
 # over 13 rounds (2026-12-05..17) and beat the base rate by the same.
 ODDS = {"nohrsc": (-7.0469, 4.4221, -0.2903)}
 
-# league -> how far p75 and p90 are moved away from the median. In resorts-na
-# they held 62% and 76% of the days with an inch or more forecast; at 1.3 they
-# hold 67% and 84%, and their pinball loss over 28 rounds (2026-11-17..12-18)
-# falls by 4.6% [2.3, 6.6]. Larger factors gave the 24 h rows nothing.
-SPREAD = {"resorts-na": 1.3}
+# league -> how far p75 and p90 are moved away from the median. Empty: resorts-na
+# had 1.3 until its blend was scaled (RESCALE), which widens the range by itself.
+# With both, pinball loss was 0.9% worse than before the scaling; with the
+# scaling alone it is 1.8% [0.6, 2.7] better (31 rounds).
+SPREAD: dict[str, float] = {}
+
+# Leagues whose finished blend is scaled a second time, by the factor its own
+# past rounds call for. The online layer lifts our half only, and in resorts-na
+# the blend still came to 67% of the snow reported. Walking forward over 31
+# rounds (2026-11-21..12-21) this took pooled skill from 40.4 to 42.7, +2.3
+# [1.1, 3.4] (resampling whole weeks: [0.7, 3.3], no week lost), and the miss on
+# days of 6 in+ from 6.00 to 5.42 in. Dry days pay for it: 0.32 to 0.36 in.
+RESCALE = frozenset({"resorts-na"})
+RESOLVE_LAG = 5  # days before a round's truth is known, for replaying past blends
 
 CONSENSUS, NBM = "baseline-consensus", "baseline-nbm"
 FIXED_W = 0.5
@@ -193,6 +203,34 @@ def spread(pred: pd.DataFrame, league: str) -> pd.DataFrame:
         return pred
     m, k = pred["snowfall_in"], SPREAD[league]
     return pred.assign(**{c: (m + k * (pred[c] - m).clip(lower=0)).clip(upper=200) for c in ("p75", "p90")})
+
+
+def past_blends(league: str, before: date) -> pd.DataFrame:
+    """What today's settings would have sent for our resolved rounds: the
+    online factor known at the time, then the half with the partners."""
+    h = online.our_history(league, before)
+    if h.empty:
+        return h
+    shares, w, out = FIXED[league][0], FIXED_WS.get(league, FIXED_W), []
+    for d, g in h.groupby("round_date"):
+        own = g["snowfall_in"] * online.factor(h[h["round_date"] <= d - timedelta(days=RESOLVE_LAG)])
+        base, key = _baselines(league, d), pd.MultiIndex.from_frame(g[["station_id", "horizon_h"]])
+        tot, wsum = np.zeros(len(g)), np.zeros(len(g))
+        for name, share in shares.items():
+            if name in base:
+                v = pd.to_numeric(base[name]["snowfall_in"], errors="coerce").reindex(key).to_numpy()
+                tot, wsum = tot + np.nan_to_num(v) * share, wsum + np.isfinite(v) * share
+        out.append(g.assign(snowfall_in=np.where(wsum > 0, (1 - w) * own + w * tot / np.where(wsum > 0, wsum, 1), own)))
+    return pd.concat(out, ignore_index=True)
+
+
+def rescale(pred: pd.DataFrame, league: str, d: date) -> tuple[pd.DataFrame, float | None]:
+    """The finished blend times its own factor (`RESCALE`); the odds stay."""
+    if league not in RESCALE:
+        return pred, None
+    f = online.factor(past_blends(league, d))
+    print(f"stack {league}: blend x{f:.2f}", flush=True)
+    return pred.assign(**{c: (pred[c] * f).clip(0, 200) for c in ("snowfall_in", *QCOLS)}), round(f, 3)
 
 
 def apply_fixed(pred: pd.DataFrame, league: str, d: date, shares: dict[str, float],

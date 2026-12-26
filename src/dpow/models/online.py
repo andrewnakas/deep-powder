@@ -64,19 +64,21 @@ def our_history(league: str, before: date) -> pd.DataFrame:
     return sub.merge(tr, on=["station_id", "round_date", "horizon_h"])
 
 
+def factor(h: pd.DataFrame) -> float:
+    """The multiplier of `snowfall_in` with the lowest absolute error over the
+    rounds of `h`, shrunk toward 1 by their number and clipped."""
+    n = h["round_date"].nunique() if len(h) else 0
+    if n < MIN_ROUNDS:
+        return 1.0
+    f, t = h["snowfall_in"].to_numpy(float), h["truth_in"].to_numpy(float)
+    x = float(GRID[int(np.argmin([np.abs(f * x - t).sum() for x in GRID]))])
+    return float(np.clip(1.0 + (x - 1.0) * n / (n + ROUND_K), *CLIP))
+
+
 def factors(league: str, before: date) -> tuple[float, dict[str, float]]:
     """(league factor, per-station factors). The station part is empty: kept
     in the signature for callers and for when the record supports it."""
-    h = our_history(league, before)
-    if h.empty:
-        return 1.0, {}
-    n = h["round_date"].nunique()
-    if n < MIN_ROUNDS:
-        return 1.0, {}
-    f, t = h["snowfall_in"].to_numpy(float), h["truth_in"].to_numpy(float)
-    lg = float(GRID[int(np.argmin([np.abs(f * x - t).sum() for x in GRID]))])
-    lg = 1.0 + (lg - 1.0) * n / (n + ROUND_K)
-    return float(min(max(lg, CLIP[0]), CLIP[1])), {}
+    return factor(our_history(league, before)), {}
 
 
 def apply(pred: pd.DataFrame, league: str, before: date) -> pd.DataFrame:
