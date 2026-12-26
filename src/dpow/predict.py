@@ -353,6 +353,9 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     # or MIN_GAIN). Live replay 2026-11-19 (17 stations rounds, opm/ope raw):
     # an equal blend with baseline-consensus beat both raws by ~1.5 pooled.
     pred, info["stack"] = stack.apply(pred, r.league, r.round_date, known)
+    pred, f = stack.rescale(pred, r.league, r.round_date)
+    if f is not None:
+        info["stack"] = {**(info["stack"] or {}), "rescale": f}
     pred = stack.odds(pred, r.league)
     pred = stack.spread(pred, r.league)
 

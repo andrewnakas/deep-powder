@@ -136,7 +136,8 @@ def test_nohrsc_odds_follow_the_served_forecast():
     pd.testing.assert_frame_equal(stack.odds(p, "stations"), p)
 
 
-def test_resort_ranges_widen_and_the_forecast_does_not_move():
+def test_ranges_widen_and_the_forecast_does_not_move(monkeypatch):
+    monkeypatch.setitem(stack.SPREAD, "resorts-na", 1.3)
     p = pd.DataFrame({"station_id": ["A", "B"], "horizon_h": [24, 24], "snowfall_in": [4.0, 0.0], "p10": [1.0, 0.0],
                       "p25": [2.0, 0.0], "p50": [4.0, 0.0], "p75": [6.0, 0.0], "p90": [9.0, 1.0],
                       "prob_6in": [0.3, 0.01]})
@@ -144,3 +145,26 @@ def test_resort_ranges_widen_and_the_forecast_does_not_move():
     assert np.allclose(out["p75"], [6.6, 0.0]) and np.allclose(out["p90"], [10.5, 1.3])
     same = ["snowfall_in", "p10", "p25", "p50", "prob_6in"]
     assert out[same].equals(p[same]) and stack.spread(p, "stations").equals(p)
+
+
+def test_a_low_resort_blend_is_scaled_by_its_own_past_rounds(monkeypatch):
+    days = [date(2026, 12, 1) + timedelta(days=i) for i in range(20)]
+    h = pd.DataFrame([dict(station_id=s, horizon_h=24, round_date=d, snowfall_in=4.0, truth_in=6.0)
+                      for d in days for s in ("a", "b", "c")])
+    seen = []
+    monkeypatch.setattr(stack.online, "our_history", lambda lg, before: seen.append(before) or h)
+    # the partner knows station a only: there the past blend is half its 2.0
+    monkeypatch.setattr(stack, "_baselines", lambda lg, d: {stack.NBM: pd.DataFrame(
+        {"snowfall_in": [2.0]}, index=pd.MultiIndex.from_tuples([("a", 24)], names=["station_id", "horizon_h"]))})
+    past = stack.past_blends("resorts-na", date(2026, 12, 26)).set_index(["round_date", "station_id"])["snowfall_in"]
+    assert past[days[0], "a"] == 3.0 and past[days[0], "b"] == 4.0  # no factor known yet
+    assert 4.0 < past[days[-1], "b"] <= 6.0  # the factor of the rounds resolved by then
+    assert past[days[-1], "a"] == (past[days[-1], "b"] + 2.0) / 2
+    pred = pd.DataFrame({"station_id": ["a"], "horizon_h": [24], "snowfall_in": [5.0], "prob_6in": [0.4],
+                         "p10": [1.0], "p25": [3.0], "p50": [5.0], "p75": [7.0], "p90": [9.0]})
+    out, f = stack.rescale(pred, "resorts-na", date(2026, 12, 26))
+    assert 1.0 < f <= 1.5 and seen[-1] == date(2026, 12, 26)
+    assert out["snowfall_in"][0] == out["p50"][0] and abs(out["p90"][0] - 9.0 * f) < 0.01
+    assert out["prob_6in"][0] == 0.4
+    same, none = stack.rescale(pred, "stations", date(2026, 12, 26))
+    assert none is None and same is pred
