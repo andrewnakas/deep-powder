@@ -1,13 +1,13 @@
 {
  "bundle": "nl stack",
- "cycle": "2026-12-27T00Z",
+ "cycle": "2026-12-27T12Z",
  "final": true,
- "merged": false,
+ "merged": true,
  "pr": "https://github.com/andrewnakas/powderbench/pull/2325",
- "submissions": 3,
- "submitted_utc": "2026-12-27T18:06:32+00:00",
+ "submissions": 4,
+ "submitted_utc": "2026-12-27T19:12:34+00:00",
  "tiers": {
   "s1": 633
  },
- "updates": 1
+ "updates": 2
 }
