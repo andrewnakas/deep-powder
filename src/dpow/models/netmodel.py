@@ -47,7 +47,12 @@ import pandas as pd
 
 from .. import PROXY_LEAGUE, QCOLS, league_code
 
-SERVE: frozenset[str] = frozenset()  # leagues whose bundle is served, not only logged
+# Leagues whose bundle is served, not only logged. Network rows, public blend
+# included, against the forecast served before, this season replayed: stations
+# 38.2 to 40.1, +1.9 [1.5, 2.4], better in 28 of 29 rounds; observers 34.4 to
+# 37.1, +2.7 [1.9, 3.5], 23 of 24. Live trial, stations, rounds 2026-12-23..26:
+# +2.5 [1.7, 3.3]. Featured rows never change. Empty the set to go back.
+SERVE: frozenset[str] = frozenset({"stations", "observers"})
 # leagues forecast by the learners alone, at every station: the main stack
 # scores below the public consensus there
 ALONE: frozenset[str] = frozenset({"nohrsc"})
