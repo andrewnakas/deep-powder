@@ -271,13 +271,13 @@ def _net_layer(pred: pd.DataFrame, X: pd.DataFrame, r: Round, st: pd.DataFrame, 
     try:
         models = netmodel.load(r.league)
         if not models:
-            return pred.assign(net_in=np.nan), None
+            return pred.assign(net_in=np.nan, nn_in=np.nan), None
         nbm = None if r.league in netmodel.NO_NBM else nbmx.for_round(
             INPUTS_AS.get(r.league, r.league), r.round_date, st, latest=True)
         return netmodel.apply(pred, X, r.league, r.round_date, featured, nbm, models, known)
     except Exception as e:
         print(f"  network models failed: {type(e).__name__}: {str(e)[:120]}", flush=True)
-        return pred.assign(net_in=np.nan), {"error": f"{type(e).__name__}: {str(e)[:120]}"}
+        return pred.assign(net_in=np.nan, nn_in=np.nan), {"error": f"{type(e).__name__}: {str(e)[:120]}"}
 
 
 def build(r: Round, network: bool = True, budget: float | None = None) -> Result:
@@ -360,7 +360,7 @@ def build(r: Round, network: bool = True, budget: float | None = None) -> Result
     pred = stack.spread(pred, r.league)
 
     df = sanitize(pred)
-    raw = pred[["station_id", "horizon_h", "raw_in", "model_in", "net_in", "snowfall_in",
+    raw = pred[["station_id", "horizon_h", "raw_in", "model_in", "net_in", "nn_in", "snowfall_in",
                 *QCOLS, "prob_6in", "tier", "dens"]]
     fe = set(feat_ids)
     info.update(

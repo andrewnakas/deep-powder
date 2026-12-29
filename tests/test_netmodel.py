@@ -33,6 +33,8 @@ def test_shadow_only_logs(monkeypatch):
     pd.testing.assert_frame_equal(out[p.columns], p)
     assert out.set_index("station_id").loc["a", "net_in"].tolist() == [5.0, 5.0]  # mean of 4, 8 and ours
     assert out[out.station_id.isin(["b", "f"])].net_in.isna().all()  # no NBM; featured
+    assert out.set_index("station_id").loc["a", "nn_in"].tolist() == [6.0, 6.0]  # the nets alone: 4 and 8
+    assert out[out.station_id.isin(["b", "f"])].nn_in.isna().all()
     assert info == {"rows": 2, "learners": ["nn", "nn"], "served": False}
 
 
