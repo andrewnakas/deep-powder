@@ -121,10 +121,11 @@ def predict(models: list[dict], X: pd.DataFrame, league: str, d: date) -> pd.Dat
 def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: set[str],
           nbm: pd.DataFrame | None, models: list[dict] | None = None,
           known: set[str] | None = None) -> tuple[pd.DataFrame, dict | None]:
-    """Adds `net_in` (NaN where this layer has no say) and, in a served league,
+    """Adds `net_in` (NaN where this layer has no say), `nn_in` (the neural net
+    alone, logged so the two can be compared later) and, in a served league,
     puts it in place of the median at those rows. `known`: the stations the
     main stack was trained on (an `UNSEEN` league needs it)."""
-    pred = pred.reset_index(drop=True).assign(net_in=np.nan)
+    pred = pred.reset_index(drop=True).assign(net_in=np.nan, nn_in=np.nan)
     models = load(league) if models is None else models
     if not models or (league not in NO_NBM and (nbm is None or not len(nbm))):
         return pred, None
@@ -146,12 +147,15 @@ def apply(pred: pd.DataFrame, X: pd.DataFrame, league: str, d: date, featured: s
     if X.empty:
         return pred, None
     ours = pred.set_index(KEY)["snowfall_in"].reindex(pd.MultiIndex.from_frame(X[KEY])).to_numpy(float)
-    P = predict(models, X, league, d).to_numpy()
+    P = predict(models, X, league, d)
+    nn = P[[c for c in P if c.endswith("_nn")]].mean(axis=1).to_numpy()
+    P = P.to_numpy()
     mean = pd.Series((P if league in ALONE or league in UNSEEN else np.column_stack([P, ours])).mean(axis=1),
                      index=pd.MultiIndex.from_frame(X[KEY]))
     v = mean.reindex(pd.MultiIndex.from_frame(pred[KEY])).to_numpy()
     has = np.isfinite(v)
     pred["net_in"] = v
+    pred["nn_in"] = pd.Series(nn, index=mean.index).reindex(pd.MultiIndex.from_frame(pred[KEY])).to_numpy()
     served = league in SERVE or league in ALONE
     if served and has.any():
         old, new = pred.loc[has, "snowfall_in"], pd.Series(v[has], index=pred.index[has])
