@@ -1,4 +1,5 @@
 """scripts/push_history.sh: a conflict with the branch must never leave the checkout mid-rebase."""
+import os
 import subprocess
 from pathlib import Path
 
@@ -32,9 +33,8 @@ def clones(tmp_path):
 
 
 def push(d):
-    import os
-
-    return subprocess.run(["bash", str(SCRIPT)], cwd=d, env={**os.environ, "RETRY_SLEEP": "0"}, capture_output=True).returncode
+    env = {**os.environ, "RETRY_SLEEP": "0"}
+    return subprocess.run(["bash", str(SCRIPT)], cwd=d, env=env, capture_output=True).returncode
 
 
 def test_both_changed_the_same_round(tmp_path):
