@@ -50,7 +50,11 @@ jobs:
       POWDERBENCH_TOKEN: ${{ secrets.POWDERBENCH_TOKEN }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The branch as it is now, not as it was when the run was queued: a run can
+      # wait hours for the one before it, whose history it must start from.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
       - uses: ./.github/actions/setup
       - name: Bot identity
         run: |
@@ -77,8 +81,7 @@ jobs:
           git add history
           git diff --cached --quiet && exit 0
           git commit -qm "history: $(date -u +%Y-%m-%dT%H:%MZ)"
-          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && exit 0; sleep $((i * 5)); done
-          exit 1
+          scripts/push_history.sh
       - name: Restart the chain if the keeper died early
         if: ${{ failure() && !inputs.once }}
         run: gh workflow run forecast.yml

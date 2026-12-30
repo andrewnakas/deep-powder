@@ -15,8 +15,7 @@ commit_history() {
   git add history
   git diff --cached --quiet && return 0
   git commit -qm "history: $(date -u +%Y-%m-%dT%H:%MZ)"
-  for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && return 0; sleep $((i * 5)); done
-  echo "::warning::could not push history"
+  scripts/push_history.sh || echo "::warning::could not push history"
 }
 
 ran_today() {  # ran_today <workflow file> <earliest UTC hour>
