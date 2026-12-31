@@ -46,3 +46,13 @@ def test_new_stations_get_their_own_units(monkeypatch):
     m = pd.Period("2024-12", "M")
     assert arch.unit_name("gefs", "alps-new", m) == "ens__gefs__alps-new__2024-12.parquet"
     assert arch.unit_name("gfsx", "alps-new", m) == "ens__gfsx__alps-new__2024-12.parquet"
+
+
+def test_nohrsc_new_is_the_whole_league_with_the_observers_inputs(monkeypatch):
+    st, seen = pd.DataFrame({"featured": [True, False]}, index=["a", "b"]), []
+    monkeypatch.setattr("dpow.contract.stations", lambda lg: st)
+    base, got = arch.unit_stations("nohrsc-new")
+    assert base == "nohrsc" and list(got.index) == ["a", "b"]
+    monkeypatch.setattr("dpow.wndx.for_round", lambda lg, rd, s: seen.append((lg, len(s))) or pd.DataFrame({"x": [1]}))
+    arch.harvest_unit("wndx", "nohrsc-new", pd.Period("2024-02", "M"), deadline=float("inf"))
+    assert set(seen) == {("observers", 2)}

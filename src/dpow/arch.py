@@ -21,6 +21,7 @@ stations of a league cost about twice what its 45-100 featured ones do
 stations of `new_stations.csv`, which PowderBench added after the `-all` units
 were made. They also carry the hourly-GFS and storm-wind features (`gfsx`,
 `wndx`), whose own files are per league and winter and closed to new stations.
+`nohrsc-new` holds all of that league: it has no `-all` units (WHOLE_NEW).
 """
 
 from __future__ import annotations
@@ -32,12 +33,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import WORK, store
+from . import INPUTS_AS, WORK, store
 
 ARCH = WORK / "arch"
 ALL = "-all"
 NEW = "-new"
 NEW_LIST = Path(__file__).with_name("new_stations.csv")
+WHOLE_NEW = {"nohrsc"}  # leagues without `-all` units: `-new` holds every station
 EXTRA = {"gfsx": "nbhd", "wndx": "wndx"}  # per-round features of other modules, `-new` units only
 EXTRA_FROM = pd.Period("2022-10", freq="M")  # where the other stations' files start
 PREFIX = "arch"
@@ -63,7 +65,7 @@ def unit_stations(league: str) -> tuple[str, pd.DataFrame]:
 
     base = league.removesuffix(NEW)
     st = stations(base)
-    if base != league:
+    if base != league and base not in WHOLE_NEW:
         new = pd.read_csv(NEW_LIST)
         st = st[st.index.isin(new.loc[new["league"] == base, "station_id"])]
     return base, st
@@ -114,6 +116,7 @@ def harvest_unit(ds: str, league: str, month: pd.Period, deadline: float) -> pd.
     from .ens_features import features_for_init, init_for_round
 
     league, st = unit_stations(league)
+    league = INPUTS_AS.get(league, league)  # the runs and rules the live forecast uses
     extra = import_module(f"dpow.{EXTRA[ds]}") if ds in EXTRA else None
     # the sibling's units hold days 2, 4, ... of the month and the 1st of the next one
     one = pd.Timedelta(days=1)
