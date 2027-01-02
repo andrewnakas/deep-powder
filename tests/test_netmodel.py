@@ -102,3 +102,18 @@ def test_a_served_league_never_borrows_another_leagues_models(tmp_path, monkeypa
     monkeypatch.setattr(store, "MODELS", tmp_path)
     (tmp_path / "net__observers.pkl").write_bytes(pickle.dumps([{"learner": "q50"}]))
     assert netmodel.load("observers") and netmodel.load("nohrsc") is None
+
+
+def test_blank_columns_are_withheld_from_that_learner_only():
+    seen = []
+
+    class Look(Fake):
+        def predict(self, X):
+            seen.append(X["gone"].tolist())
+            return super().predict(X)
+
+    p, X, nbm = frame()
+    X = X.assign(gone=7.0)
+    m = [{**MODELS[0], "model": Look(4.0), "blank": ["gone", "never_there"]}, {**MODELS[1], "model": Look(8.0)}]
+    netmodel.apply(p, X, "nohrsc", date(2026, 12, 22), {"f"}, nbm, m)
+    assert np.isnan(seen[0]).all() and seen[1] == [7.0] * 6

@@ -34,6 +34,16 @@ sites the old sample never had); observers 34.1 to 37.6, +3.5 [2.7, 4.1]. The
 miss on days of 6 in+ fell in both (4.66 to 4.19 in and 4.56 to 4.03 in). In
 the stations league the learners stand alone at sites the main stack was not
 trained on; in observers they are averaged with it.
+
+nohrsc has its own learners since 2027-01-01, fitted on every nohrsc station as
+well as stations and observers (before, the observers' learners were used
+there). Winters 2023 and 2024, each held out, at sites only nohrsc has: 32.3 to
+35.3, +2.9 [2.5, 3.5]. This season replayed, 28 rounds (2026-12-01..28), public
+blend included: 31.9 to 34.3, +2.4 [1.6, 3.2], better in 23; featured stations
++2.8 [1.6, 3.8]. Miss on days of 6 in+ 5.01 to 4.78 in; 24 h days of 6 in+
+called 52 to 67, false alarms 20 to 30. nohrsc had no GFS block in training, so
+the bundle names those columns in `blank` and they are dropped live too: +0.5
+[0.1, 0.9] of that gain.
 """
 
 from __future__ import annotations
@@ -73,7 +83,7 @@ def path(league: str) -> Path:
 
 
 def load(league: str) -> list[dict] | None:
-    """[{learner, feats, ratio, model, n}, ...] or None when there is no bundle.
+    """[{learner, feats, ratio, model, n, blank?}, ...] or None when there is no bundle.
 
     A served (`ALONE`) league has its own file and never borrows another's: the
     observers bundle is only logged, so it is swapped freely, and nohrsc once
@@ -98,7 +108,8 @@ def _public(X: pd.DataFrame, league: str, d: date) -> pd.DataFrame:
 
 
 def predict(models: list[dict], X: pd.DataFrame, league: str, d: date) -> pd.DataFrame:
-    """One column per learner, on X's rows."""
+    """One column per learner, on X's rows. A learner's `blank` columns are
+    withheld from it: inputs its league has live but did not have in training."""
     X = X.reset_index(drop=True).copy()
     X["league_code"] = league_code(PROXY_LEAGUE.get(league, league))
     X["ref_snow"] = X[[c for c in REFS if c in X]].median(axis=1)
@@ -106,7 +117,8 @@ def predict(models: list[dict], X: pd.DataFrame, league: str, d: date) -> pd.Dat
         X = _public(X, league, d)
     out = {}
     for i, m in enumerate(models):
-        Z = X.assign(stn_ratio=X["station_id"].map(pd.Series(m["ratio"])))
+        Z = X.drop(columns=m.get("blank", []), errors="ignore")
+        Z = Z.assign(stn_ratio=Z["station_id"].map(pd.Series(m["ratio"])))
         Z = pd.concat([Z, pd.DataFrame(np.nan, index=Z.index, columns=[c for c in m["feats"] if c not in Z])], axis=1)
         if m["learner"] == "nn":
             v = m["model"].predict(Z)["nn_q50"]
